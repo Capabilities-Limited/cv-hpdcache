@@ -401,8 +401,8 @@ import hpdcache_pkg::*;
     hpdcache_word_t                            data_write_word;
     hpdcache_access_data_t                     data_write_data;
     hpdcache_access_be_t                       data_write_be;
-    hpdcache_access_data_t                     data_req_write_row_old;
     hpdcache_req_data_t                        data_req_write_data_merged;
+    hpdcache_access_data_t                     data_req_write_row_old;
     hpdcache_req_be_t                          data_req_write_be_merged;
 
     logic                                      data_read;
@@ -543,63 +543,98 @@ import hpdcache_pkg::*;
 
         //  Data
         //
-        for (y = 0; y < (HPDcacheCfg.dataRamRow ? 0 : int'(HPDCACHE_DATA_RAM_Y_CUTS)); y++)
-        begin : gen_data_sram_row
-            for (x = 0; x < int'(HPDCACHE_DATA_RAM_X_CUTS); x++) begin : gen_data_sram_col
-                hpdcache_sram_wbyteenable #(
-                    .ADDR_SIZE (HPDCACHE_DATA_RAM_ADDR_WIDTH),
-                    .DATA_SIZE (HPDcacheCfg.u.wordWidth),
-                    .ATOM_SIZE (HPDcacheCfg.u.wordWidth >= 8 ? 8 : HPDcacheCfg.u.wordWidth),
-                    .NDATA     (HPDcacheCfg.u.dataWaysPerRamWord),
-                    .ECC_EN    (HPDcacheCfg.u.eccEn)
-                ) data_sram(
-                    .clk           (clk_i),
-                    .rst_n         (rst_ni),
-                    .cs            (data_cs[y][x]),
-                    .we            (data_we[y][x]),
-                    .addr          (data_addr[y][x]),
-                    .wdata         (data_wentry[y][x]),
-                    .wbyteenable   (data_wbyteenable[y][x]),
-                    .rdata         (data_rentry_ram[y][x]),
-                    .err_inj_i     (1'b0),
-                    .err_inj_msk_i ('0),
-                    .err_cor_o     (data_ecc_cor[y][x]),
-                    .err_unc_o     (data_ecc_unc[y][x])
-                );
-            end
-        end
 
-        if (HPDcacheCfg.dataRamRow) begin : gen_data_sram_rows
-            // Each way has one plain SRAM word per access row. Partial stores
-            // merge the old row before writing it back with a single write enable.
-            for (y = 0; y < int'(HPDCACHE_DATA_RAM_Y_CUTS); y++) begin : gen_data_sram_row_rmw
-                for (genvar w = 0; w < int'(HPDcacheCfg.u.dataWaysPerRamWord); w++)
-                begin : gen_data_sram_way
-                    logic [HPDcacheCfg.accessWidth-1:0] row_wdata, row_rdata;
-                    logic [HPDCACHE_DATA_RAM_X_CUTS-1:0] row_be;
-
-                    for (x = 0; x < int'(HPDCACHE_DATA_RAM_X_CUTS); x++) begin : gen_words
-                        assign row_wdata[x*HPDcacheCfg.u.wordWidth +: HPDcacheCfg.u.wordWidth] =
-                            data_wentry[y][x][w];
-                        assign data_rentry_ram[y][x][w] =
-                            row_rdata[x*HPDcacheCfg.u.wordWidth +: HPDcacheCfg.u.wordWidth];
-                        assign row_be[x] = |data_wbyteenable[y][x][w];
-                        assign data_ecc_cor[y][x][w] = 1'b0;
-                        assign data_ecc_unc[y][x][w] = 1'b0;
-                    end
-
-                    hpdcache_sram_1rw #(
+        if (!HPDcacheCfg.dataRamRow) begin : gen_data_sram_words
+            //  One SRAM per word of the access row
+            for (y = 0; y < int'(HPDCACHE_DATA_RAM_Y_CUTS); y++) begin : gen_data_sram_row
+                for (x = 0; x < int'(HPDCACHE_DATA_RAM_X_CUTS); x++)
+                begin : gen_data_sram_col
+                    hpdcache_sram_wbyteenable #(
                         .ADDR_SIZE (HPDCACHE_DATA_RAM_ADDR_WIDTH),
-                        .DATA_SIZE (HPDcacheCfg.accessWidth)
-                    ) data_sram (
-                        .clk   (clk_i),
-                        .rst_n (rst_ni),
-                        .cs    (|data_cs[y]),
-                        .we    ((|data_we[y]) & (|row_be)),
-                        .addr  (data_addr[y][0]),
-                        .wdata (row_wdata),
-                        .rdata (row_rdata)
+                        .DATA_SIZE (HPDcacheCfg.u.wordWidth),
+                        .ATOM_SIZE (HPDcacheCfg.u.wordWidth >= 8 ? 8 : HPDcacheCfg.u.wordWidth),
+                        .NDATA     (HPDcacheCfg.u.dataWaysPerRamWord),
+                        .ECC_EN    (HPDcacheCfg.u.eccEn)
+                    ) data_sram(
+                        .clk           (clk_i),
+                        .rst_n         (rst_ni),
+                        .cs            (data_cs[y][x]),
+                        .we            (data_we[y][x]),
+                        .addr          (data_addr[y][x]),
+                        .wdata         (data_wentry[y][x]),
+                        .wbyteenable   (data_wbyteenable[y][x]),
+                        .rdata         (data_rentry_ram[y][x]),
+                        .err_inj_i     (1'b0),
+                        .err_inj_msk_i ('0),
+                        .err_cor_o     (data_ecc_cor[y][x]),
+                        .err_unc_o     (data_ecc_unc[y][x])
                     );
+                end
+            end
+        end else begin : gen_data_sram_rows
+            //  With words narrower than a byte (dataRamRow), the words of an access row are packed
+            //  in a single SRAM word (with ECC, protected by a single SECDED code: e.g. 72 bits
+            //  instead of 256 for a row of 64 1-bit words), instead of one narrow SRAM per word.
+            //  Row is always written as a whole: a write of some words of the row is a
+            //  read-modify-write (the row is read by the partial store in stage 0, and merged in
+            //  stage 1). An ECC error is reported for all the words of the row.
+            for (y = 0; y < int'(HPDCACHE_DATA_RAM_Y_CUTS); y++)
+            begin : gen_data_sram_row_rmw
+                localparam int unsigned RowWidth = HPDcacheCfg.accessWidth;
+                localparam int unsigned DataWays = HPDcacheCfg.u.dataWaysPerRamWord;
+
+                logic [DataWays-1:0][RowWidth-1:0]   row_wdata, row_rdata;
+                logic [DataWays-1:0]                 row_we;
+                logic [DataWays-1:0]                 row_cor, row_unc;
+
+                always_comb
+                begin : row_pack_comb
+                    for (int w = 0; w < int'(DataWays); w++) begin
+                        automatic logic be = 1'b0;
+                        for (int c = 0; c < int'(HPDCACHE_DATA_RAM_X_CUTS); c++) begin
+                            row_wdata[w][c*HPDcacheCfg.u.wordWidth +: HPDcacheCfg.u.wordWidth] =
+                                data_wentry[y][c][w];
+                            be |= |data_wbyteenable[y][c][w];
+                        end
+                        row_we[w] = (|data_we[y]) & be;
+                    end
+                end
+
+                //  All the cuts of the row are accessed together (rd_wr_conflict_o prevents a read
+                //  and a write of different words in the same cycle). The row of a way is always
+                //  written as a whole, so each way has a plain SRAM with a single write enable
+                //  (no byte enables), which maps to any SRAM width without padding.
+                for (genvar w = 0; w < int'(DataWays); w++) begin : gen_data_sram_way
+                    hpdcache_sram #(
+                        .ADDR_SIZE (HPDCACHE_DATA_RAM_ADDR_WIDTH),
+                        .DATA_SIZE (RowWidth),
+                        .NDATA     (1),
+                        .ECC_EN    (HPDcacheCfg.u.eccEn)
+                    ) data_sram(
+                        .clk           (clk_i),
+                        .rst_n         (rst_ni),
+                        .cs            (|data_cs[y]),
+                        .we            (row_we[w]),
+                        .addr          (data_addr[y][0]),
+                        .wdata         (row_wdata[w]),
+                        .rdata         (row_rdata[w]),
+                        .err_inj_i     (1'b0),
+                        .err_inj_msk_i ('0),
+                        .err_cor_o     (row_cor[w]),
+                        .err_unc_o     (row_unc[w])
+                    );
+                end
+
+                always_comb
+                begin : row_unpack_comb
+                    for (int c = 0; c < int'(HPDCACHE_DATA_RAM_X_CUTS); c++) begin
+                        for (int w = 0; w < int'(DataWays); w++) begin
+                            data_rentry_ram[y][c][w] =
+                                row_rdata[w][c*HPDcacheCfg.u.wordWidth +: HPDcacheCfg.u.wordWidth];
+                            data_ecc_cor[y][c][w] = row_cor[w];
+                            data_ecc_unc[y][c][w] = row_unc[w];
+                        end
+                    end
                 end
             end
         end
@@ -921,7 +956,7 @@ import hpdcache_pkg::*;
 
     //  Data RAM request multiplexor
     //  {{{
-    if (HPDcacheCfg.u.eccEn) begin : gen_data_req_write_ecc
+    if (HPDcacheCfg.u.eccEn && !HPDcacheCfg.dataRamRow) begin : gen_data_req_write_ecc
         //  Merge at the granularity of the byte-enable: bytes, or whole words for words narrower
         //  than a byte (e.g. the 1-bit words of the CHERI tag controller caches)
         localparam int unsigned MergeAtom = (HPDcacheCfg.u.wordWidth >= 8) ? 8 :
@@ -943,6 +978,8 @@ import hpdcache_pkg::*;
             end
         end
     end else begin : gen_data_req_write_noecc
+        //  With packed rows (dataRamRow), the merge is done on the whole access row (see
+        //  data_write_comb)
         assign data_req_write_data_merged = data_req_write_data_i;
         assign data_req_write_be_merged   = data_req_write_be_i;
     end
@@ -1026,11 +1063,12 @@ import hpdcache_pkg::*;
                 data_write_data   = data_req_write_data;
                 data_write_be     = data_req_write_be;
 
+                //  Packed rows: merge the written words into the row read by the partial store
                 if (HPDcacheCfg.dataRamRow && data_req_write_merge_i) begin
                     data_write_size = hpdcache_req_size_t'($clog2(HPDcacheCfg.accessWidth/8));
                     for (int unsigned j = 0; j < HPDcacheCfg.u.accessWords; j++) begin
                         data_write_data[j] = data_req_write_be[j][0] ? data_req_write_data[j] :
-                                                                     data_req_write_row_old[j];
+                                                                       data_req_write_row_old[j];
                     end
                     data_write_be = '1;
                 end
@@ -1142,7 +1180,7 @@ import hpdcache_pkg::*;
     assign word_sel_req_wr =
         hpdcache_compute_data_ram_cs(data_req_write_size_i, data_req_write_word_i);
 
-    // Packed words share a single SRAM port, even at different word offsets.
+    //  With packed rows, all the words of a row are in the same SRAM
     assign rd_wr_conflict_o = HPDcacheCfg.dataRamRow ?
                               (|word_sel_req_rd & |word_sel_req_wr) :
                               |(word_sel_req_rd & word_sel_req_wr);
@@ -1163,6 +1201,8 @@ import hpdcache_pkg::*;
             data_cs[i] = __word_sel_rd | __word_sel_wr;
             data_we[i] = data_write_enable ? __word_sel_wr : '0;
             for (int unsigned j = 0; j < HPDCACHE_DATA_RAM_X_CUTS; j++) begin
+                //  With packed rows, the cuts of a row are a single SRAM: a write uses the write
+                //  address for all of them
                 data_addr[i][j] = data_write && (word_sel_wr[j] || HPDcacheCfg.dataRamRow) ?
                                   __data_wr_addr : __data_rd_addr;
             end

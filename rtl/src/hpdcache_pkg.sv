@@ -482,6 +482,7 @@ package hpdcache_pkg;
         int unsigned wordsPerMemFlit;
         int unsigned amoWidth;
         bit          dataRamRow;
+        int unsigned rmwWriteSizeWidth;
     } hpdcache_cfg_t;
 
     function automatic hpdcache_cfg_t hpdcacheBuildConfig(input hpdcache_user_cfg_t p);
@@ -517,11 +518,16 @@ package hpdcache_pkg;
         ret.wordsPerMemFlit = hpdcache_ceil_div(p.memDataWidth, p.wordWidth);
 
         ret.amoWidth = p.capAmoEn ? 128 : 64;
-
-        // Pack sub-byte data words into a plain SRAM row for tag caches. The
-        // low-latency pipeline supplies the row read needed by a partial store.
-        ret.dataRamRow = p.lowLatency && !p.eccEn && (p.wordWidth < 8) &&
-                         (ret.accessWidth >= 8) && ((ret.accessWidth % 8) == 0);
+        //  Words narrower than a byte (e.g. the 1-bit words of the CHERI tag controller caches)
+        //  are packed in a single SRAM word per access row (protected by a single SECDED code
+        //  with ECC), written as a whole: partial writes are read-modify-writes. This avoids one
+        //  narrow SRAM per word, with or without ECC.
+        ret.dataRamRow = (p.wordWidth < 8) && (ret.accessWidth >= 8) &&
+                         ((ret.accessWidth % 8) == 0);
+        //  Requests whose size is below this (log2 of bytes) are partial writes of an SRAM word:
+        //  an ECC codeword, or a packed row. They are read-modify-writes.
+        ret.rmwWriteSizeWidth = ret.dataRamRow ? $clog2(ret.accessWidth / 8) :
+                                                 ret.wordByteIdxWidth;
 
         return ret;
     endfunction
