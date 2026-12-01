@@ -94,6 +94,9 @@ module hpdcache_fxarb
             $onehot0(gnt_o)) else $error("arbiter: granting more than one requester");
     gnt_only_if_req: assert property (@(posedge clk_i) disable iff (rst_ni !== 1'b1)
             (gnt_o & req_i) == gnt_o) else $error("arbiter: gnt without req");
+    gnt_stable : assert property (@(posedge clk_i) disable iff (rst_ni !== 1'b1)
+            (($past(rst_ni) && !$past(ready_i)) && (|(req_i & $past(gnt_o)))) |->
+                (gnt_o == $past(gnt_o))) else $error("arbiter: gnt_o changed without ready or req backoff");
 `endif
     //  }}}
 
