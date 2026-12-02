@@ -584,7 +584,7 @@ import hpdcache_pkg::*;
                 localparam int unsigned DataWays = HPDcacheCfg.u.dataWaysPerRamWord;
 
                 logic [DataWays-1:0][RowWidth-1:0]   row_wdata, row_rdata;
-                logic [DataWays-1:0][RowWidth/8-1:0] row_wbyteenable;
+                logic [DataWays-1:0]                 row_we;
                 logic [DataWays-1:0]                 row_cor, row_unc;
 
                 always_comb
@@ -596,32 +596,34 @@ import hpdcache_pkg::*;
                                 data_wentry[y][c][w];
                             be |= |data_wbyteenable[y][c][w];
                         end
-                        row_wbyteenable[w] = {RowWidth/8{be}};
+                        row_we[w] = (|data_we[y]) & be;
                     end
                 end
 
                 //  All the cuts of the row are accessed together (rd_wr_conflict_o prevents a read
-                //  and a write of different words in the same cycle)
-                hpdcache_sram_wbyteenable #(
-                    .ADDR_SIZE (HPDCACHE_DATA_RAM_ADDR_WIDTH),
-                    .DATA_SIZE (RowWidth),
-                    .ATOM_SIZE (8),
-                    .NDATA     (DataWays),
-                    .ECC_EN    (1'b1)
-                ) data_sram(
-                    .clk           (clk_i),
-                    .rst_n         (rst_ni),
-                    .cs            (|data_cs[y]),
-                    .we            (|data_we[y]),
-                    .addr          (data_addr[y][0]),
-                    .wdata         (row_wdata),
-                    .wbyteenable   (row_wbyteenable),
-                    .rdata         (row_rdata),
-                    .err_inj_i     (1'b0),
-                    .err_inj_msk_i ('0),
-                    .err_cor_o     (row_cor),
-                    .err_unc_o     (row_unc)
-                );
+                //  and a write of different words in the same cycle). The row of a way is always
+                //  written as a whole, so each way has a plain SRAM with a single write enable
+                //  (no byte enables), which maps to any SRAM width without padding.
+                for (genvar w = 0; w < int'(DataWays); w++) begin : gen_data_sram_way
+                    hpdcache_sram #(
+                        .ADDR_SIZE (HPDCACHE_DATA_RAM_ADDR_WIDTH),
+                        .DATA_SIZE (RowWidth),
+                        .NDATA     (1),
+                        .ECC_EN    (1'b1)
+                    ) data_sram(
+                        .clk           (clk_i),
+                        .rst_n         (rst_ni),
+                        .cs            (|data_cs[y]),
+                        .we            (row_we[w]),
+                        .addr          (data_addr[y][0]),
+                        .wdata         (row_wdata[w]),
+                        .rdata         (row_rdata[w]),
+                        .err_inj_i     (1'b0),
+                        .err_inj_msk_i ('0),
+                        .err_cor_o     (row_cor[w]),
+                        .err_unc_o     (row_unc[w])
+                    );
+                end
 
                 always_comb
                 begin : row_unpack_comb
