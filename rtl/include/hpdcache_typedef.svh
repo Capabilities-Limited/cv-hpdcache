@@ -57,10 +57,10 @@
     typedef logic             [    __params.u.memIdWidth-1:0] __id_t; \
     typedef logic             [  __params.u.memDataWidth-1:0] __data_t; \
     typedef logic             [__params.u.memDataWidth/8-1:0] __be_t; \
-    typedef logic             [ __params.u.wordUserWidth-1:0] __word_user_mem_t; \
-    typedef __word_user_mem_t [ __params.wordsPerMemFlit-1:0] __user_t
+    typedef logic             [ __params.u.wordUserWidth-1:0] __user_t``__word; \
+    typedef __user_t``__word  [ __params.wordsPerMemFlit-1:0] __user_t
 `define HPDCACHE_TYPEDEF_MEM_ATTR_T(__addr_t, __id_t, __data_t, __be_t, __params) \
-    `HPDCACHE_USEREN_TYPEDEF_MEM_ATTR_T(__addr_t, __id_t, __data_t, __be_t, unused_user_mem_attr_t, __params)
+    `HPDCACHE_USEREN_TYPEDEF_MEM_ATTR_T(__addr_t, __id_t, __data_t, __be_t, __addr_t``__unused_user, __params)
 
 `define HPDCACHE_TYPEDEF_MEM_REQ_T(__name__, __addr_t, __id_t) \
     typedef `HPDCACHE_DECL_MEM_REQ_T(__addr_t, __id_t) __name__
@@ -108,11 +108,11 @@
     typedef __word_be_t       [         __params.u.reqWords-1:0] __be_t; \
     typedef logic             [    __params.u.reqSrcIdWidth-1:0] __sid_t; \
     typedef logic             [  __params.u.reqTransIdWidth-1:0] __tid_t; \
-    typedef logic             [    __params.u.wordUserWidth-1:0] __word_user_req_t; \
-    typedef __word_user_req_t [         __params.u.reqWords-1:0] __user_t
+    typedef logic             [    __params.u.wordUserWidth-1:0] __user_t``__word; \
+    typedef __user_t``__word  [         __params.u.reqWords-1:0] __user_t
 
 `define HPDCACHE_TYPEDEF_REQ_ATTR_T(__offset_t, __word_t, __word_be_t, __data_t, __be_t, __sid_t, __tid_t, __tag_t, __params) \
-    `HPDCACHE_USEREN_TYPEDEF_REQ_ATTR_T(__offset_t, __word_t, __word_be_t, __data_t, __be_t, __sid_t, __tid_t, __tag_t, unused_user_req_attr_t, __params)
+    `HPDCACHE_USEREN_TYPEDEF_REQ_ATTR_T(__offset_t, __word_t, __word_be_t, __data_t, __be_t, __sid_t, __tid_t, __tag_t, __offset_t``__unused_user, __params)
 
 `define HPDCACHE_USEREN_TYPEDEF_REQ_T(__name__, __offset_t, __data_t, __be_t, __sid_t, __tid_t, __tag_t, __user_t) \
     typedef `HPDCACHE_USEREN_DECL_REQ_T(__offset_t, __data_t, __be_t, __sid_t, __tid_t, __tag_t, __user_t) __name__
