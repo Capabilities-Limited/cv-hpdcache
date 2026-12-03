@@ -544,7 +544,7 @@ import hpdcache_pkg::*;
         //  Data
         //
 
-        if (!HPDcacheCfg.dataRamRowEcc) begin : gen_data_sram_words
+        if (!HPDcacheCfg.dataRamRow) begin : gen_data_sram_words
             //  One SRAM per word of the access row
             for (y = 0; y < int'(HPDCACHE_DATA_RAM_Y_CUTS); y++) begin : gen_data_sram_row
                 for (x = 0; x < int'(HPDCACHE_DATA_RAM_X_CUTS); x++)
@@ -571,15 +571,15 @@ import hpdcache_pkg::*;
                     );
                 end
             end
-        end else begin : gen_data_sram_rows_ecc
-            //  With ECC and words narrower than a byte (dataRamRowEcc), the words of an access row
-            //  are packed in a single SRAM word protected by a single SECDED code, instead of one
-            //  codeword per word (e.g. 72 bits instead of 256 for a row of 64 1-bit words). Row is
-            //  always written as a whole: a write of some words of the row is a read-modify-write
-            //  (the row is read by the partial store in stage 0, and merged in stage 1). Error is
-            //  reported for all the words of the row.
+        end else begin : gen_data_sram_rows
+            //  With words narrower than a byte (dataRamRow), the words of an access row are packed
+            //  in a single SRAM word (with ECC, protected by a single SECDED code: e.g. 72 bits
+            //  instead of 256 for a row of 64 1-bit words), instead of one narrow SRAM per word.
+            //  Row is always written as a whole: a write of some words of the row is a
+            //  read-modify-write (the row is read by the partial store in stage 0, and merged in
+            //  stage 1). An ECC error is reported for all the words of the row.
             for (y = 0; y < int'(HPDCACHE_DATA_RAM_Y_CUTS); y++)
-            begin : gen_data_sram_row_ecc
+            begin : gen_data_sram_row_rmw
                 localparam int unsigned RowWidth = HPDcacheCfg.accessWidth;
                 localparam int unsigned DataWays = HPDcacheCfg.u.dataWaysPerRamWord;
 
@@ -609,7 +609,7 @@ import hpdcache_pkg::*;
                         .ADDR_SIZE (HPDCACHE_DATA_RAM_ADDR_WIDTH),
                         .DATA_SIZE (RowWidth),
                         .NDATA     (1),
-                        .ECC_EN    (1'b1)
+                        .ECC_EN    (HPDcacheCfg.u.eccEn)
                     ) data_sram(
                         .clk           (clk_i),
                         .rst_n         (rst_ni),
@@ -956,7 +956,7 @@ import hpdcache_pkg::*;
 
     //  Data RAM request multiplexor
     //  {{{
-    if (HPDcacheCfg.u.eccEn && !HPDcacheCfg.dataRamRowEcc) begin : gen_data_req_write_ecc
+    if (HPDcacheCfg.u.eccEn && !HPDcacheCfg.dataRamRow) begin : gen_data_req_write_ecc
         //  Merge at the granularity of the byte-enable: bytes, or whole words for words narrower
         //  than a byte (e.g. the 1-bit words of the CHERI tag controller caches)
         localparam int unsigned MergeAtom = (HPDcacheCfg.u.wordWidth >= 8) ? 8 :
@@ -978,7 +978,7 @@ import hpdcache_pkg::*;
             end
         end
     end else begin : gen_data_req_write_noecc
-        //  With row ECC (dataRamRowEcc), the merge is done on the whole access row (see
+        //  With packed rows (dataRamRow), the merge is done on the whole access row (see
         //  data_write_comb)
         assign data_req_write_data_merged = data_req_write_data_i;
         assign data_req_write_be_merged   = data_req_write_be_i;
@@ -1063,8 +1063,8 @@ import hpdcache_pkg::*;
                 data_write_data   = data_req_write_data;
                 data_write_be     = data_req_write_be;
 
-                //  Row ECC: merge the written words into the row read by the partial store
-                if (HPDcacheCfg.dataRamRowEcc && data_req_write_merge_i) begin
+                //  Packed rows: merge the written words into the row read by the partial store
+                if (HPDcacheCfg.dataRamRow && data_req_write_merge_i) begin
                     data_write_size = hpdcache_req_size_t'($clog2(HPDcacheCfg.accessWidth/8));
                     for (int unsigned j = 0; j < HPDcacheCfg.u.accessWords; j++) begin
                         data_write_data[j] = data_req_write_be[j][0] ? data_req_write_data[j] :
@@ -1180,8 +1180,8 @@ import hpdcache_pkg::*;
     assign word_sel_req_wr =
         hpdcache_compute_data_ram_cs(data_req_write_size_i, data_req_write_word_i);
 
-    //  With row ECC, all the words of a row are in the same SRAM
-    assign rd_wr_conflict_o = HPDcacheCfg.dataRamRowEcc ?
+    //  With packed rows, all the words of a row are in the same SRAM
+    assign rd_wr_conflict_o = HPDcacheCfg.dataRamRow ?
                               (|word_sel_req_rd & |word_sel_req_wr) :
                               |(word_sel_req_rd & word_sel_req_wr);
 
@@ -1201,9 +1201,9 @@ import hpdcache_pkg::*;
             data_cs[i] = __word_sel_rd | __word_sel_wr;
             data_we[i] = data_write_enable ? __word_sel_wr : '0;
             for (int unsigned j = 0; j < HPDCACHE_DATA_RAM_X_CUTS; j++) begin
-                //  With row ECC, the cuts of a row are a single SRAM: a write uses the write
+                //  With packed rows, the cuts of a row are a single SRAM: a write uses the write
                 //  address for all of them
-                data_addr[i][j] = data_write && (word_sel_wr[j] || HPDcacheCfg.dataRamRowEcc) ?
+                data_addr[i][j] = data_write && (word_sel_wr[j] || HPDcacheCfg.dataRamRow) ?
                                   __data_wr_addr : __data_rd_addr;
             end
         end
@@ -1315,7 +1315,7 @@ import hpdcache_pkg::*;
     );
 
 
-    //  Row read by a partial store (row ECC): the words of the written way
+    //  Row read by a partial store (packed rows): the words of the written way
     always_comb
     begin : data_req_write_row_old_comb
         data_req_write_row_old = '0;
@@ -1331,10 +1331,10 @@ import hpdcache_pkg::*;
     end
 
 `ifndef HPDCACHE_ASSERT_OFF
-    if (HPDcacheCfg.dataRamRowEcc) begin : gen_row_ecc_assert
-        row_ecc_amo_assert: assert property (@(posedge clk_i) disable iff (rst_ni !== 1'b1)
+    if (HPDcacheCfg.dataRamRow) begin : gen_row_assert
+        row_amo_assert: assert property (@(posedge clk_i) disable iff (rst_ni !== 1'b1)
             !data_amo_write_i) else
-            $error("AMOs are not supported with row ECC (ECC and words narrower than a byte)");
+            $error("AMOs are not supported with packed rows (words narrower than a byte)");
     end
 `endif
 
