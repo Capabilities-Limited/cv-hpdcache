@@ -31,6 +31,7 @@ import hpdcache_pkg::*;
 //  {{{
 #(
     parameter hpdcache_cfg_t HPDcacheCfg = '0,
+    parameter bit CriticalWordFirst = 1'b0,
 
     parameter type hpdcache_nline_t = logic,
     parameter type hpdcache_set_t = logic,
@@ -131,6 +132,7 @@ import hpdcache_pkg::*;
     input  logic                  inval_hit_i,
 
     //          REFILL core response interface
+    input  logic                  early_rsp_block_i,
     output logic                  refill_core_rsp_valid_o,
     output hpdcache_rsp_t         refill_core_rsp_o,
     //      }}}
@@ -228,6 +230,7 @@ import hpdcache_pkg::*;
     hpdcache_req_sid_t       refill_sid_q;
     hpdcache_req_tid_t       refill_tid_q;
     hpdcache_word_t          refill_cnt_q, refill_cnt_d;
+    hpdcache_word_t          refill_start_word_q, refill_first_word;
     logic                    refill_need_rsp_q;
     logic                    refill_is_prefetch_q;
     logic                    refill_wback_q;
@@ -333,7 +336,32 @@ import hpdcache_pkg::*;
     localparam hpdcache_uint REFILL_REQ_SIZE = $clog2(HPDcacheCfg.u.memDataWidth / atomSz);
     localparam hpdcache_uint REFILL_REQ_LEN = HPDcacheCfg.clWidth / HPDcacheCfg.u.memDataWidth;
 
-    assign mem_req_o.mem_req_addr = {mshr_alloc_nline_q, {HPDcacheCfg.clOffsetWidth{1'b0}} };
+    // Start at a complete cache access (for example both beats of a CHERI capability).
+    // WRAP lengths are restricted by AXI. Accesses assembled from multiple beats must
+    // begin on a chunk boundary so that the existing refill FIFO can assemble them.
+    localparam bit REFILL_WRAP = CriticalWordFirst &&
+        (REFILL_REQ_LEN inside {2, 4, 8, 16}) &&
+        (HPDcacheCfg.accessWidth < HPDcacheCfg.clWidth) &&
+        (HPDcacheCfg.accessWidth >= HPDcacheCfg.u.memDataWidth) &&
+        (HPDcacheCfg.accessWidth % HPDcacheCfg.u.memDataWidth == 0);
+
+    function automatic hpdcache_word_t critical_refill_word (
+        input hpdcache_word_t word_idx,
+        input logic need_rsp, dirty, prefetch
+    );
+        if (REFILL_WRAP && need_rsp && !dirty && !prefetch)
+            return hpdcache_word_t'((hpdcache_uint'(word_idx) / HPDcacheCfg.u.accessWords) *
+                                    HPDcacheCfg.u.accessWords);
+        return '0;
+    endfunction
+
+    hpdcache_word_t miss_start_word_q;
+    logic early_rsp_sent;
+    assign mem_req_o.mem_req_addr = {
+        mshr_alloc_nline_q,
+        HPDcacheCfg.clOffsetWidth'(hpdcache_uint'(miss_start_word_q) * (HPDcacheCfg.u.wordWidth / atomSz))
+    };
+    assign mem_req_o.mem_req_wrap = miss_start_word_q != '0;
     assign mem_req_o.mem_req_len = hpdcache_mem_len_t'(REFILL_REQ_LEN-1);
     assign mem_req_o.mem_req_size = hpdcache_mem_size_t'(REFILL_REQ_SIZE);
     assign mem_req_o.mem_req_command = HPDCACHE_MEM_READ;
@@ -357,10 +385,13 @@ import hpdcache_pkg::*;
     begin : miss_req_fsm_internal_ff
         if (!rst_ni) begin
             mshr_alloc_way_q <= '0;
+            miss_start_word_q <= '0;
             mshr_alloc_nline_q <= '0;
         end else begin
             if (mshr_alloc) begin
                 mshr_alloc_way_q <= mshr_alloc_way_d;
+                miss_start_word_q <= critical_refill_word(mshr_alloc_word_i, mshr_alloc_need_rsp_i,
+                                                         mshr_alloc_dirty_i, mshr_alloc_is_prefetch_i);
                 mshr_alloc_nline_q <= mshr_alloc_nline_i;
             end
         end
@@ -469,8 +500,8 @@ import hpdcache_pkg::*;
                     if (refill_cnt_q == 0) begin
                         core_rsp_word = hpdcache_uint'(mshr_ack_word)/HPDcacheCfg.u.accessWords;
 
-                        if (hpdcache_uint'(core_rsp_word) == 0) begin
-                            refill_core_rsp_valid = mshr_ack_need_rsp;
+                        if (core_rsp_word == hpdcache_uint'(refill_word_o) / HPDcacheCfg.u.accessWords) begin
+                            refill_core_rsp_valid = mshr_ack_need_rsp && !early_rsp_sent;
                             refill_dirty_valid = mshr_ack_dirty;
                         end
 
@@ -484,7 +515,7 @@ import hpdcache_pkg::*;
 
                         core_rsp_word = hpdcache_uint'(refill_core_rsp_word_q)/
                                                        HPDcacheCfg.u.accessWords;
-                        refill_cnt = hpdcache_uint'(refill_cnt_q)/HPDcacheCfg.u.accessWords;
+                        refill_cnt = hpdcache_uint'(refill_word_o)/HPDcacheCfg.u.accessWords;
 
                         if (core_rsp_word == refill_cnt) begin
                             refill_core_rsp_valid = refill_need_rsp_q;
@@ -614,7 +645,10 @@ import hpdcache_pkg::*;
 
     assign refill_busy_o  = (refill_fsm_q != REFILL_IDLE);
     assign refill_nline_o = {refill_tag_q, refill_set_q};
-    assign refill_word_o  = refill_cnt_q;
+    assign refill_first_word = critical_refill_word(mshr_ack_word, mshr_ack_need_rsp,
+                                                    mshr_ack_dirty, mshr_ack_is_prefetch);
+    // Keep the count in transfer order and the SRAM write index in address order.
+    assign refill_word_o = refill_cnt_q == 0 ? refill_first_word : refill_start_word_q + refill_cnt_q;
 
     assign inval_nline_o = refill_fifo_resp_meta_rdata.inval_nline;
 
@@ -659,6 +693,9 @@ import hpdcache_pkg::*;
     assign refill_core_rsp.hit     = 1'b0;
     assign refill_core_rsp.ruser   = HPDcacheCfg.u.userEn ? refill_core_rsp_ruser : '0;
 
+    hpdcache_rsp_t buffered_refill_rsp, early_rsp;
+    logic buffered_refill_valid, early_rsp_fire;
+
     hpdcache_fifo_reg #(
         .FIFO_DEPTH  (1),
         .FEEDTHROUGH (HPDcacheCfg.u.refillCoreRspFeedthrough),
@@ -670,9 +707,124 @@ import hpdcache_pkg::*;
         .wok_o       (/*unused*/),
         .wdata_i     (refill_core_rsp),
         .r_i         (1'b1),  //  core shall always be ready to consume a response
-        .rok_o       (refill_core_rsp_valid_o),
-        .rdata_o     (refill_core_rsp_o)
+        .rok_o       (buffered_refill_valid),
+        .rdata_o     (buffered_refill_rsp)
     );
+
+    assign refill_core_rsp_valid_o = buffered_refill_valid || early_rsp_fire;
+    assign refill_core_rsp_o = early_rsp_fire ? early_rsp : buffered_refill_rsp;
+
+    if (REFILL_WRAP && !REFILL_STREAM) begin : gen_early_refill_rsp
+        // Track only the request metadata needed to forward a clean load. The regular
+        // refill still waits for RLAST and retains control of cache installation and errors.
+        localparam int NumSlots = HPDcacheCfg.u.mshrSets * HPDcacheCfg.u.mshrWays;
+        typedef logic [hpdcache_max(1, $clog2(NumSlots))-1:0] slot_t;
+        typedef logic [hpdcache_max(1, $clog2(ACCESS_MEM_RATIO))-1:0] beat_t;
+        typedef struct packed {
+            logic               eligible;
+            hpdcache_req_sid_t  sid;
+            hpdcache_req_tid_t  tid;
+            hpdcache_word_t     lane;
+        } early_req_t;
+
+        early_req_t [NumSlots-1:0] requests_q;
+        early_req_t alloc_req_q;
+        logic [NumSlots-1:0] sent_q;
+        early_req_t req;
+        slot_t rx_slot, issue_slot, refill_slot, pending_slot_q;
+        hpdcache_rsp_t pending_rsp_q;
+        logic pending_q, cancel, accept_beat, critical_chunk;
+        beat_t beat_q, beat;
+        logic first_chunk_q;
+        logic chunk_error;
+        logic [ACCESS_MEM_RATIO-1:0][HPDcacheCfg.u.memDataWidth-1:0] data_q, data;
+        logic [ACCESS_MEM_RATIO-1:0][HPDcacheCfg.u.wordUserWidth-1:0] user_q, user_bits;
+        hpdcache_req_data_t [REFILL_REQ_RATIO-1:0] data_lanes;
+        assign data_lanes = data;
+
+        assign rx_slot = NumSlots == 1 ? '0 : slot_t'(mem_resp_i.mem_resp_r_id);
+        assign issue_slot = NumSlots == 1 ? '0 : slot_t'(mem_req_o.mem_req_id);
+        assign refill_slot = NumSlots == 1 ? '0 : slot_t'(refill_fifo_resp_meta_rdata.r_id);
+        assign req = requests_q[rx_slot];
+        assign accept_beat = mem_resp_valid_i && mem_resp_ready_o && !mem_resp_inval_i;
+        assign beat = mem_resp_first_q ? '0 : beat_q;
+        assign critical_chunk = (mem_resp_first_q || first_chunk_q) &&
+                                hpdcache_uint'(beat) == ACCESS_MEM_RATIO - 1;
+        assign chunk_error = mem_resp_acc_error_d == HPDCACHE_MEM_RESP_NOK;
+
+        for (genvar i = 0; i < ACCESS_MEM_RATIO; ++i) begin : gen_beat
+            assign data[i] = beat == beat_t'(i) ? mem_resp_i.mem_resp_r_data : data_q[i];
+            assign user_bits[i] = HPDcacheCfg.u.userEn && beat == beat_t'(i) ?
+                                  HPDcacheCfg.u.wordUserWidth'(mem_resp_i.mem_resp_r_user) : user_q[i];
+        end
+
+        // Leave the normal response path available to cache hits and to the fill FSM.
+        // If the normal refill overtakes a pending early response, let it respond instead.
+        assign cancel = mshr_ack && refill_slot == pending_slot_q;
+        assign early_rsp_fire = pending_q && !cancel && !early_rsp_block_i &&
+                               !buffered_refill_valid;
+        assign early_rsp = pending_rsp_q;
+        logic sent_for_refill_q;
+        assign early_rsp_sent = sent_for_refill_q;
+
+        always_ff @(posedge clk_i or negedge rst_ni) begin
+            if (!rst_ni) begin
+                alloc_req_q <= '0;
+                requests_q <= '0;
+                sent_q <= '0;
+                sent_for_refill_q <= 1'b0;
+                pending_q <= 1'b0;
+                pending_slot_q <= '0;
+                pending_rsp_q <= '0;
+                beat_q <= '0;
+                first_chunk_q <= 1'b0;
+                data_q <= '0;
+                user_q <= '0;
+            end else begin
+                if (mshr_alloc) begin
+                    alloc_req_q.eligible <= mshr_alloc_need_rsp_i && !mshr_alloc_dirty_i &&
+                                            !mshr_alloc_is_prefetch_i;
+                    alloc_req_q.sid <= mshr_alloc_sid_i;
+                    alloc_req_q.tid <= mshr_alloc_tid_i;
+                    alloc_req_q.lane <= hpdcache_word_t'(
+                        (hpdcache_uint'(mshr_alloc_word_i) / HPDcacheCfg.u.reqWords) % REFILL_REQ_RATIO);
+                end
+                if (mem_req_valid_o && mem_req_ready_i) begin
+                    requests_q[issue_slot] <= alloc_req_q;
+                    sent_q[issue_slot] <= 1'b0;
+                end
+                if (early_rsp_fire) sent_q[pending_slot_q] <= 1'b1;
+                if (mshr_ack) sent_for_refill_q <= sent_q[refill_slot];
+
+                if (early_rsp_fire || cancel) pending_q <= 1'b0;
+                if (accept_beat) begin
+                    if (mem_resp_first_q || first_chunk_q) begin
+                        data_q <= data;
+                        user_q <= user_bits;
+                    end
+                    beat_q <= beat + 1'b1;
+                    first_chunk_q <= (mem_resp_first_q || first_chunk_q) && !critical_chunk &&
+                                     !mem_resp_i.mem_resp_r_last;
+                    if (critical_chunk && req.eligible && (!pending_q || early_rsp_fire || cancel)) begin
+                        pending_q <= 1'b1;
+                        pending_slot_q <= rx_slot;
+                        pending_rsp_q <= '{
+                            sid: req.sid,
+                            tid: req.tid,
+                            rdata: data_lanes[req.lane],
+                            ruser: HPDcacheCfg.u.userEn ? hpdcache_req_user_t'(and_reduce_user(user_bits)) : '0,
+                            error: chunk_error,
+                            default: '0
+                        };
+                    end
+                end
+            end
+        end
+    end else begin : gen_without_early_refill_rsp
+        assign early_rsp = '0;
+        assign early_rsp_fire = 1'b0;
+        assign early_rsp_sent = 1'b0;
+    end
 
     //  refill's width is bigger than the width of the core's interface
     if (REFILL_REQ_RATIO > 1) begin : gen_core_rsp_data_mux
@@ -948,6 +1100,7 @@ import hpdcache_pkg::*;
             refill_dirty_be_q <= '0;
             refill_core_rsp_word_q <= '0;
             refill_cnt_q <= '0;
+            refill_start_word_q <= '0;
             refill_err_q <= 1'b0;
         end else begin
             if ((refill_fsm_q == REFILL_WRITE) && (refill_cnt_q == 0)) begin
@@ -956,7 +1109,7 @@ import hpdcache_pkg::*;
                 refill_tag_q <= mshr_ack_cache_tag;
                 refill_sid_q <= mshr_ack_src_id;
                 refill_tid_q <= mshr_ack_req_id;
-                refill_need_rsp_q <= mshr_ack_need_rsp;
+                refill_need_rsp_q <= mshr_ack_need_rsp && !early_rsp_sent;
                 refill_is_prefetch_q <= mshr_ack_is_prefetch;
                 refill_wback_q <= mshr_ack_wback;
                 refill_dirty_q <= mshr_ack_dirty;
@@ -964,6 +1117,7 @@ import hpdcache_pkg::*;
                 refill_dirty_wuser_q <= HPDcacheCfg.u.userEn ? mshr_ack_wuser : 1'b0;
                 refill_dirty_be_q <= mshr_ack_be;
                 refill_core_rsp_word_q <= mshr_ack_word;
+                refill_start_word_q <= refill_first_word;
             end
             refill_cnt_q <= refill_cnt_d;
             refill_err_q <= refill_err_d;

@@ -21,6 +21,7 @@ import hpdcache_pkg::*;
 
     parameter type wbuf_timecnt_t = logic,
     parameter bit UncachedLoadOnly = 1'b0,
+    parameter bit CriticalWordFirst = 1'b0,
 
     //  Request Interface Definitions
     //  {{{
@@ -201,6 +202,7 @@ import hpdcache_pkg::*;
     hpdcache_access_user_t refill_user;
     hpdcache_access_data_t refill_data;
     logic                  refill_core_rsp_valid;
+    logic                  pipeline_rsp_valid;
     hpdcache_rsp_t         refill_core_rsp;
     hpdcache_nline_t       refill_nline;
     logic                  refill_updt_rtab;
@@ -535,6 +537,7 @@ import hpdcache_pkg::*;
         .refill_user_i                      (refill_user),
         .refill_data_i                      (refill_data),
         .refill_core_rsp_valid_i            (refill_core_rsp_valid),
+        .pipeline_rsp_valid_o               (pipeline_rsp_valid),
         .refill_core_rsp_i                  (refill_core_rsp),
         .refill_nline_i                     (refill_nline),
         .refill_updt_rtab_i                 (refill_updt_rtab),
@@ -754,6 +757,7 @@ import hpdcache_pkg::*;
     //  Miss handler
     //  {{{
     hpdcache_miss_handler #(
+        .CriticalWordFirst                 (CriticalWordFirst),
         .HPDcacheCfg                        (HPDcacheCfg),
         .hpdcache_nline_t                   (hpdcache_nline_t),
         .hpdcache_set_t                     (hpdcache_set_t),
@@ -830,6 +834,7 @@ import hpdcache_pkg::*;
         .inval_hit_i                        (inval_hit),
 
         .refill_core_rsp_valid_o            (refill_core_rsp_valid),
+        .early_rsp_block_i                  (pipeline_rsp_valid),
         .refill_core_rsp_o                  (refill_core_rsp),
 
         .mem_req_ready_i                    (mem_req_read_miss_ready),

@@ -70,6 +70,7 @@ import hpdcache_pkg::*;
 
     //      Core response interface
     output logic                  core_rsp_valid_o,
+    output logic                  pipeline_rsp_valid_o,
     output hpdcache_rsp_t         core_rsp_o,
 
     //      Force the write buffer to send all pending writes
@@ -1814,6 +1815,7 @@ import hpdcache_pkg::*;
         end
     end
 
+    assign pipeline_rsp_valid_o = core_rsp_valid;
     assign core_rsp_valid_o   = refill_core_rsp_valid_i |
                                 (uc_core_rsp_valid_i & uc_core_rsp_ready_o) |
                                 (cmo_core_rsp_valid_i & cmo_core_rsp_ready_o) |
@@ -1834,7 +1836,7 @@ import hpdcache_pkg::*;
                                 (cmo_core_rsp_valid_i    ? cmo_core_rsp_i.error :
                                 (uc_core_rsp_valid_i     ? uc_core_rsp_i.error :
                                                            core_rsp_error)));
-    assign core_rsp_o.aborted = core_rsp_aborted;
+    assign core_rsp_o.aborted = refill_core_rsp_valid_i ? refill_core_rsp_i.aborted : core_rsp_aborted;
     assign core_rsp_o.hit     = (refill_core_rsp_valid_i ? 1'b0 :
                                 (cmo_core_rsp_valid_i    ? 1'b0 :
                                 (uc_core_rsp_valid_i     ? 1'b0 :

@@ -78,7 +78,7 @@ import hpdcache_pkg::*;
     assign axi_ar_o.addr     = req_i.mem_req_addr;
     assign axi_ar_o.len      = req_i.mem_req_len;
     assign axi_ar_o.size     = req_i.mem_req_size;
-    assign axi_ar_o.burst    = axi_pkg::BURST_INCR;
+    assign axi_ar_o.burst    = req_i.mem_req_wrap ? axi_pkg::BURST_WRAP : axi_pkg::BURST_INCR;
     assign axi_ar_o.lock     = lock;
     assign axi_ar_o.cache    = cache;
     assign axi_ar_o.prot     = '0;
