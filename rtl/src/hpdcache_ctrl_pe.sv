@@ -866,10 +866,10 @@ import hpdcache_pkg::*;
                             st1_nop = (st1_req_rtab_i & ~rtab_req_valid_i) |
                                       (rd_wr_conflict_i & st0_req_is_load_i);
 
-                            if (HPDcacheCfg.u.eccEn) begin
+                            if (HPDcacheCfg.u.eccEn || HPDcacheCfg.dataRamRow) begin
                                 if (rd_wr_conflict_i) begin
                                     st1_nop |= (st0_req_is_pstore | st0_req_is_pamo);
-                                    if (HPDcacheCfg.u.eccScrubberEn) begin
+                                    if (HPDcacheCfg.u.eccEn && HPDcacheCfg.u.eccScrubberEn) begin
                                         st1_nop |= st0_req_is_scrub_i;
                                     end
                                 end
@@ -884,10 +884,8 @@ import hpdcache_pkg::*;
                         //  RAM and the data RAM chip-select.
                         st1_req_cachedata_write_o = 1'b1;
 
-                        //  When implementing ECC in the data SRAMs, in case of a partial write,
-                        //  written data needs to be merged with the old data according to the byte
-                        //  enable
-                        if (HPDcacheCfg.u.eccEn) begin
+                        //  ECC and packed SRAM rows merge partial stores with the old data.
+                        if (HPDcacheCfg.u.eccEn || HPDcacheCfg.dataRamRow) begin
                             st1_req_cachedata_write_merge_o = st1_req_is_partial_i;
                         end
 
@@ -1251,7 +1249,8 @@ import hpdcache_pkg::*;
                                 st0_req_cachedata_read |= st0_req_is_scrub_i;
                             end
                         end else begin
-                            st0_req_cachedata_read = st0_req_is_load_i;
+                            st0_req_cachedata_read = st0_req_is_load_i |
+                                                     (HPDcacheCfg.dataRamRow & st0_req_is_pstore);
                         end
                     end
                 end

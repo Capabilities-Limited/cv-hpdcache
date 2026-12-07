@@ -489,6 +489,7 @@ package hpdcache_pkg;
         int unsigned accessBytes;
         int unsigned wordsPerMemFlit;
         int unsigned amoWidth;
+        bit          dataRamRow;
     } hpdcache_cfg_t;
 
     function automatic hpdcache_cfg_t hpdcacheBuildConfig(input hpdcache_user_cfg_t p);
@@ -524,6 +525,11 @@ package hpdcache_pkg;
         ret.wordsPerMemFlit = hpdcache_ceil_div(p.memDataWidth, p.wordWidth);
 
         ret.amoWidth = p.capAmoEn ? 128 : 64;
+
+        // Pack sub-byte data words into a plain SRAM row for tag caches. The
+        // low-latency pipeline supplies the row read needed by a partial store.
+        ret.dataRamRow = p.lowLatency && !p.eccEn && (p.wordWidth < 8) &&
+                         (ret.accessWidth >= 8) && ((ret.accessWidth % 8) == 0);
 
         return ret;
     endfunction

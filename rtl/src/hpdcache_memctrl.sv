@@ -401,6 +401,7 @@ import hpdcache_pkg::*;
     hpdcache_word_t                            data_write_word;
     hpdcache_access_data_t                     data_write_data;
     hpdcache_access_be_t                       data_write_be;
+    hpdcache_access_data_t                     data_req_write_row_old;
     hpdcache_req_data_t                        data_req_write_data_merged;
     hpdcache_req_be_t                          data_req_write_be_merged;
 
@@ -519,7 +520,8 @@ import hpdcache_pkg::*;
 
         //  Data
         //
-        for (y = 0; y < int'(HPDCACHE_DATA_RAM_Y_CUTS); y++) begin : gen_data_sram_row
+        for (y = 0; y < (HPDcacheCfg.dataRamRow ? 0 : int'(HPDCACHE_DATA_RAM_Y_CUTS)); y++)
+        begin : gen_data_sram_row
             for (x = 0; x < int'(HPDCACHE_DATA_RAM_X_CUTS); x++) begin : gen_data_sram_col
                 hpdcache_sram_wbyteenable #(
                     .ADDR_SIZE (HPDCACHE_DATA_RAM_ADDR_WIDTH),
@@ -541,6 +543,41 @@ import hpdcache_pkg::*;
                     .err_cor_o     (data_ecc_cor[y][x]),
                     .err_unc_o     (data_ecc_unc[y][x])
                 );
+            end
+        end
+
+        if (HPDcacheCfg.dataRamRow) begin : gen_data_sram_rows
+            // Each way has one plain SRAM word per access row. Partial stores
+            // merge the old row before writing it back with a single write enable.
+            for (y = 0; y < int'(HPDCACHE_DATA_RAM_Y_CUTS); y++) begin : gen_data_sram_row_rmw
+                for (genvar w = 0; w < int'(HPDcacheCfg.u.dataWaysPerRamWord); w++)
+                begin : gen_data_sram_way
+                    logic [HPDcacheCfg.accessWidth-1:0] row_wdata, row_rdata;
+                    logic [HPDCACHE_DATA_RAM_X_CUTS-1:0] row_be;
+
+                    for (x = 0; x < int'(HPDCACHE_DATA_RAM_X_CUTS); x++) begin : gen_words
+                        assign row_wdata[x*HPDcacheCfg.u.wordWidth +: HPDcacheCfg.u.wordWidth] =
+                            data_wentry[y][x][w];
+                        assign data_rentry[y][x][w] =
+                            row_rdata[x*HPDcacheCfg.u.wordWidth +: HPDcacheCfg.u.wordWidth];
+                        assign row_be[x] = |data_wbyteenable[y][x][w];
+                        assign data_ecc_cor[y][x][w] = 1'b0;
+                        assign data_ecc_unc[y][x][w] = 1'b0;
+                    end
+
+                    hpdcache_sram_1rw #(
+                        .ADDR_SIZE (HPDCACHE_DATA_RAM_ADDR_WIDTH),
+                        .DATA_SIZE (HPDcacheCfg.accessWidth)
+                    ) data_sram (
+                        .clk   (clk_i),
+                        .rst_n (rst_ni),
+                        .cs    (|data_cs[y]),
+                        .we    ((|data_we[y]) & (|row_be)),
+                        .addr  (data_addr[y][0]),
+                        .wdata (row_wdata),
+                        .rdata (row_rdata)
+                    );
+                end
             end
         end
 
@@ -945,6 +982,15 @@ import hpdcache_pkg::*;
                 data_write_data   = data_req_write_data;
                 data_write_be     = data_req_write_be;
 
+                if (HPDcacheCfg.dataRamRow && data_req_write_merge_i) begin
+                    data_write_size = hpdcache_req_size_t'($clog2(HPDcacheCfg.accessWidth/8));
+                    for (int unsigned j = 0; j < HPDcacheCfg.u.accessWords; j++) begin
+                        data_write_data[j] = data_req_write_be[j][0] ? data_req_write_data[j] :
+                                                                     data_req_write_row_old[j];
+                    end
+                    data_write_be = '1;
+                end
+
                 if (HPDcacheCfg.u.userEn) begin
                     user_watomenable  = {HPDcacheCfg.u.ways{user_enable_from_byte_enable(data_req_write_be, data_req_write_word_i)}};
                     user_wentry       = {HPDcacheCfg.u.ways{cl_user_from_req_user(data_req_write_user_i, data_req_write_word_i)}};
@@ -1045,7 +1091,10 @@ import hpdcache_pkg::*;
     assign word_sel_req_wr =
         hpdcache_compute_data_ram_cs(data_req_write_size_i, data_req_write_word_i);
 
-    assign rd_wr_conflict_o = |(word_sel_req_rd & word_sel_req_wr);
+    // Packed words share a single SRAM port, even at different word offsets.
+    assign rd_wr_conflict_o = HPDcacheCfg.dataRamRow ?
+                              (|word_sel_req_rd & |word_sel_req_wr) :
+                              |(word_sel_req_rd & word_sel_req_wr);
 
     always_comb
     begin : data_ctrl_comb
@@ -1063,7 +1112,8 @@ import hpdcache_pkg::*;
             data_cs[i] = __word_sel_rd | __word_sel_wr;
             data_we[i] = data_write_enable ? __word_sel_wr : '0;
             for (int unsigned j = 0; j < HPDCACHE_DATA_RAM_X_CUTS; j++) begin
-                data_addr[i][j] = data_write && word_sel_wr[j] ? __data_wr_addr : __data_rd_addr;
+                data_addr[i][j] = data_write && (word_sel_wr[j] || HPDcacheCfg.dataRamRow) ?
+                                  __data_wr_addr : __data_rd_addr;
             end
         end
         if (HPDcacheCfg.u.userEn) begin
@@ -1173,6 +1223,29 @@ import hpdcache_pkg::*;
         .data_o      (data_req_read_data_o)
     );
 
+
+    //  Row read by a partial store (packed rows): the words of the written way
+    always_comb
+    begin : data_req_write_row_old_comb
+        data_req_write_row_old = '0;
+        for (int unsigned way = 0; way < HPDcacheCfg.u.ways; way++) begin
+            if (data_req_write_way_i[way]) begin
+                for (int unsigned j = 0; j < HPDcacheCfg.u.accessWords; j++) begin
+                    data_req_write_row_old[j] =
+                        data_rentry[way / HPDcacheCfg.u.dataWaysPerRamWord][j]
+                                   [way % HPDcacheCfg.u.dataWaysPerRamWord];
+                end
+            end
+        end
+    end
+
+`ifndef HPDCACHE_ASSERT_OFF
+    if (HPDcacheCfg.dataRamRow) begin : gen_row_assert
+        row_amo_assert: assert property (@(posedge clk_i) disable iff (rst_ni !== 1'b1)
+            !data_amo_write_i) else
+            $error("AMOs are not supported with packed rows (words narrower than a byte)");
+    end
+`endif
 
     //  Delay the accessed set for checking the tag from the directory in the
     //  next cycle (hit logic)
