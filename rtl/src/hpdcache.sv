@@ -49,6 +49,11 @@ import hpdcache_pkg::*;
     parameter type hpdcache_mem_user_t = logic[0:0],
     //  }}}
 
+    // Tied-off handlers are only for clients that never issue those requests.
+    parameter bit UncachedAndAmoEn = 1'b1,
+    parameter bit CmoEn = 1'b1,
+    parameter bit CmoFlushInvalAllOnly = 1'b0,
+
     localparam type hpdcache_nline_t = logic [HPDcacheCfg.nlineWidth-1:0]
 )
     //  }}}
@@ -867,173 +872,240 @@ import hpdcache_pkg::*;
 
     //  Uncacheable request handler
     //  {{{
-    hpdcache_uncached #(
-        .HPDcacheCfg                   (HPDcacheCfg),
-        .hpdcache_nline_t              (hpdcache_nline_t),
-        .hpdcache_tag_t                (hpdcache_tag_t),
-        .hpdcache_set_t                (hpdcache_set_t),
-        .hpdcache_offset_t             (hpdcache_offset_t),
-        .hpdcache_word_t               (hpdcache_word_t),
-        .hpdcache_req_addr_t           (hpdcache_req_addr_t),
-        .hpdcache_req_tid_t            (hpdcache_req_tid_t),
-        .hpdcache_req_sid_t            (hpdcache_req_sid_t),
-        .hpdcache_req_user_t           (hpdcache_req_user_t),
-        .hpdcache_req_data_t           (hpdcache_req_data_t),
-        .hpdcache_req_be_t             (hpdcache_req_be_t),
-        .hpdcache_way_vector_t         (hpdcache_way_vector_t),
-        .hpdcache_req_t                (hpdcache_req_t),
-        .hpdcache_rsp_t                (hpdcache_rsp_t),
-        .hpdcache_mem_id_t             (hpdcache_mem_id_t),
-        .hpdcache_mem_req_t            (hpdcache_mem_req_t),
-        .hpdcache_mem_req_w_t          (hpdcache_mem_req_w_t),
-        .hpdcache_mem_resp_r_t         (hpdcache_mem_resp_r_t),
-        .hpdcache_mem_resp_w_t         (hpdcache_mem_resp_w_t)
-    ) hpdcache_uc_i(
-        .clk_i,
-        .rst_ni,
+    if (UncachedAndAmoEn) begin : gen_uncached
+        hpdcache_uncached #(
+            .HPDcacheCfg                   (HPDcacheCfg),
+            .hpdcache_nline_t              (hpdcache_nline_t),
+            .hpdcache_tag_t                (hpdcache_tag_t),
+            .hpdcache_set_t                (hpdcache_set_t),
+            .hpdcache_offset_t             (hpdcache_offset_t),
+            .hpdcache_word_t               (hpdcache_word_t),
+            .hpdcache_req_addr_t           (hpdcache_req_addr_t),
+            .hpdcache_req_tid_t            (hpdcache_req_tid_t),
+            .hpdcache_req_sid_t            (hpdcache_req_sid_t),
+            .hpdcache_req_user_t           (hpdcache_req_user_t),
+            .hpdcache_req_data_t           (hpdcache_req_data_t),
+            .hpdcache_req_be_t             (hpdcache_req_be_t),
+            .hpdcache_way_vector_t         (hpdcache_way_vector_t),
+            .hpdcache_req_t                (hpdcache_req_t),
+            .hpdcache_rsp_t                (hpdcache_rsp_t),
+            .hpdcache_mem_id_t             (hpdcache_mem_id_t),
+            .hpdcache_mem_req_t            (hpdcache_mem_req_t),
+            .hpdcache_mem_req_w_t          (hpdcache_mem_req_w_t),
+            .hpdcache_mem_resp_r_t         (hpdcache_mem_resp_r_t),
+            .hpdcache_mem_resp_w_t         (hpdcache_mem_resp_w_t)
+        ) hpdcache_uc_i(
+            .clk_i,
+            .rst_ni,
 
-        .req_valid_i                   (uc_req_valid),
-        .req_ready_o                   (uc_ready),
-        .req_op_i                      (uc_req_op),
-        .req_addr_i                    (uc_req_addr),
-        .req_size_i                    (uc_req_size),
-        .req_data_i                    (uc_req_data),
-        .req_user_i                    (uc_req_user),
-        .req_be_i                      (uc_req_be),
-        .req_uc_i                      (uc_req_uncacheable),
-        .req_sid_i                     (uc_req_sid),
-        .req_tid_i                     (uc_req_tid),
-        .req_need_rsp_i                (uc_req_need_rsp),
-        .req_hit_way_i                 (uc_req_dir_hit_way),
-        .req_old_data_i                (uc_req_old_data),
+            .req_valid_i                   (uc_req_valid),
+            .req_ready_o                   (uc_ready),
+            .req_op_i                      (uc_req_op),
+            .req_addr_i                    (uc_req_addr),
+            .req_size_i                    (uc_req_size),
+            .req_data_i                    (uc_req_data),
+            .req_user_i                    (uc_req_user),
+            .req_be_i                      (uc_req_be),
+            .req_uc_i                      (uc_req_uncacheable),
+            .req_sid_i                     (uc_req_sid),
+            .req_tid_i                     (uc_req_tid),
+            .req_need_rsp_i                (uc_req_need_rsp),
+            .req_hit_way_i                 (uc_req_dir_hit_way),
+            .req_old_data_i                (uc_req_old_data),
 
-        .wbuf_flush_all_o              (uc_wbuf_flush_all),
+            .wbuf_flush_all_o              (uc_wbuf_flush_all),
 
-        .data_amo_write_o              (uc_data_amo_write),
-        .data_amo_write_enable_o       (uc_data_amo_write_enable),
-        .data_amo_write_set_o          (uc_data_amo_write_set),
-        .data_amo_write_size_o         (uc_data_amo_write_size),
-        .data_amo_write_word_o         (uc_data_amo_write_word),
-        .data_amo_write_way_o          (uc_data_amo_write_way),
-        .data_amo_write_user_o         (uc_data_amo_write_user),
-        .data_amo_write_data_o         (uc_data_amo_write_data),
-        .data_amo_write_be_o           (uc_data_amo_write_be),
+            .data_amo_write_o              (uc_data_amo_write),
+            .data_amo_write_enable_o       (uc_data_amo_write_enable),
+            .data_amo_write_set_o          (uc_data_amo_write_set),
+            .data_amo_write_size_o         (uc_data_amo_write_size),
+            .data_amo_write_word_o         (uc_data_amo_write_word),
+            .data_amo_write_way_o          (uc_data_amo_write_way),
+            .data_amo_write_user_o         (uc_data_amo_write_user),
+            .data_amo_write_data_o         (uc_data_amo_write_data),
+            .data_amo_write_be_o           (uc_data_amo_write_be),
 
-        .lrsc_snoop_i                  (uc_lrsc_snoop),
-        .lrsc_snoop_addr_i             (uc_lrsc_snoop_addr),
-        .lrsc_snoop_size_i             (uc_lrsc_snoop_size),
+            .lrsc_snoop_i                  (uc_lrsc_snoop),
+            .lrsc_snoop_addr_i             (uc_lrsc_snoop_addr),
+            .lrsc_snoop_size_i             (uc_lrsc_snoop_size),
 
-        .core_rsp_ready_i              (uc_core_rsp_ready),
-        .core_rsp_valid_o              (uc_core_rsp_valid),
-        .core_rsp_o                    (uc_core_rsp),
+            .core_rsp_ready_i              (uc_core_rsp_ready),
+            .core_rsp_valid_o              (uc_core_rsp_valid),
+            .core_rsp_o                    (uc_core_rsp),
 
-        .mem_read_id_i                 (HPDCACHE_UC_READ_ID),
-        .mem_write_id_i                (HPDCACHE_UC_WRITE_ID),
+            .mem_read_id_i                 (HPDCACHE_UC_READ_ID),
+            .mem_write_id_i                (HPDCACHE_UC_WRITE_ID),
 
-        .mem_req_read_ready_i          (mem_req_read_uc_ready),
-        .mem_req_read_valid_o          (mem_req_read_uc_valid),
-        .mem_req_read_o                (mem_req_read_uc),
+            .mem_req_read_ready_i          (mem_req_read_uc_ready),
+            .mem_req_read_valid_o          (mem_req_read_uc_valid),
+            .mem_req_read_o                (mem_req_read_uc),
 
-        .mem_resp_read_ready_o         (mem_resp_read_uc_ready),
-        .mem_resp_read_valid_i         (mem_resp_read_uc_valid),
-        .mem_resp_read_i               (mem_resp_read_uc),
+            .mem_resp_read_ready_o         (mem_resp_read_uc_ready),
+            .mem_resp_read_valid_i         (mem_resp_read_uc_valid),
+            .mem_resp_read_i               (mem_resp_read_uc),
 
-        .mem_req_write_ready_i         (mem_req_write_uc_ready),
-        .mem_req_write_valid_o         (mem_req_write_uc_valid),
-        .mem_req_write_o               (mem_req_write_uc),
+            .mem_req_write_ready_i         (mem_req_write_uc_ready),
+            .mem_req_write_valid_o         (mem_req_write_uc_valid),
+            .mem_req_write_o               (mem_req_write_uc),
 
-        .mem_req_write_data_ready_i    (mem_req_write_uc_data_ready),
-        .mem_req_write_data_valid_o    (mem_req_write_uc_data_valid),
-        .mem_req_write_data_o          (mem_req_write_uc_data),
+            .mem_req_write_data_ready_i    (mem_req_write_uc_data_ready),
+            .mem_req_write_data_valid_o    (mem_req_write_uc_data_valid),
+            .mem_req_write_data_o          (mem_req_write_uc_data),
 
-        .mem_resp_write_ready_o        (mem_resp_write_uc_ready),
-        .mem_resp_write_valid_i        (mem_resp_write_uc_valid),
-        .mem_resp_write_i              (mem_resp_write_uc),
+            .mem_resp_write_ready_o        (mem_resp_write_uc_ready),
+            .mem_resp_write_valid_i        (mem_resp_write_uc_valid),
+            .mem_resp_write_i              (mem_resp_write_uc),
 
-        .cfg_error_on_cacheable_amo_i
-    );
+            .cfg_error_on_cacheable_amo_i
+        );
+    end else begin : gen_no_uncached
+        // The controller uses ready as an idle indication even for cached requests.
+        assign uc_ready = 1'b1;
+        assign uc_wbuf_flush_all = '0;
+        assign uc_data_amo_write = '0;
+        assign uc_data_amo_write_enable = '0;
+        assign uc_data_amo_write_set = '0;
+        assign uc_data_amo_write_size = '0;
+        assign uc_data_amo_write_word = '0;
+        assign uc_data_amo_write_way = '0;
+        assign uc_data_amo_write_user = '0;
+        assign uc_data_amo_write_data = '0;
+        assign uc_data_amo_write_be = '0;
+        assign uc_core_rsp_valid = '0;
+        assign uc_core_rsp = '0;
+        assign mem_req_read_uc_valid = '0;
+        assign mem_req_read_uc = '0;
+        assign mem_resp_read_uc_ready = '0;
+        assign mem_req_write_uc_valid = '0;
+        assign mem_req_write_uc = '0;
+        assign mem_req_write_uc_data_valid = '0;
+        assign mem_req_write_uc_data = '0;
+        assign mem_resp_write_uc_ready = '0;
+`ifndef HPDCACHE_ASSERT_OFF
+        assert property (@(posedge clk_i) disable iff (!rst_ni) !uc_req_valid)
+            else $error("HPDCache uncached handler is disabled");
+`endif
+    end
     //  }}}
 
     //  CMO Request Handler
     //  {{{
-    hpdcache_cmo #(
-        .HPDcacheCfg                   (HPDcacheCfg),
+    if (CmoEn) begin : gen_cmo
+        hpdcache_cmo #(
+            .HPDcacheCfg                   (HPDcacheCfg),
 
-        .hpdcache_nline_t              (hpdcache_nline_t),
-        .hpdcache_tag_t                (hpdcache_tag_t),
-        .hpdcache_set_t                (hpdcache_set_t),
-        .hpdcache_data_word_t          (hpdcache_data_word_t),
-        .hpdcache_way_vector_t         (hpdcache_way_vector_t),
+            .hpdcache_nline_t              (hpdcache_nline_t),
+            .hpdcache_tag_t                (hpdcache_tag_t),
+            .hpdcache_set_t                (hpdcache_set_t),
+            .hpdcache_data_word_t          (hpdcache_data_word_t),
+            .hpdcache_way_vector_t         (hpdcache_way_vector_t),
 
-        .hpdcache_rsp_t                (hpdcache_rsp_t),
-        .hpdcache_req_addr_t           (hpdcache_req_addr_t),
-        .hpdcache_req_tid_t            (hpdcache_req_tid_t),
-        .hpdcache_req_sid_t            (hpdcache_req_sid_t),
-        .hpdcache_req_data_t           (hpdcache_req_data_t)
-    ) hpdcache_cmo_i(
-        .clk_i,
-        .rst_ni,
+            .hpdcache_rsp_t                (hpdcache_rsp_t),
+            .hpdcache_req_addr_t           (hpdcache_req_addr_t),
+            .hpdcache_req_tid_t            (hpdcache_req_tid_t),
+            .hpdcache_req_sid_t            (hpdcache_req_sid_t),
+            .hpdcache_req_data_t           (hpdcache_req_data_t)
+        ) hpdcache_cmo_i(
+            .clk_i,
+            .rst_ni,
 
-        .wbuf_empty_i                  (wbuf_empty_o),
-        .mshr_empty_i                  (miss_mshr_empty),
-        .rtab_empty_i                  (rtab_empty),
-        .ctrl_empty_i                  (ctrl_empty),
+            .wbuf_empty_i                  (wbuf_empty_o),
+            .mshr_empty_i                  (miss_mshr_empty),
+            .rtab_empty_i                  (rtab_empty),
+            .ctrl_empty_i                  (ctrl_empty),
 
-        .req_valid_i                   (cmo_req_valid),
-        .req_ready_o                   (cmo_ready),
-        .req_op_i                      (cmo_req_op),
-        .req_addr_i                    (cmo_req_addr),
-        .req_wdata_i                   (cmo_req_wdata),
-        .req_sid_i                     (cmo_req_sid),
-        .req_tid_i                     (cmo_req_tid),
-        .req_need_rsp_i                (cmo_req_need_rsp),
-        .req_wait_o                    (cmo_wait),
+            .req_valid_i                   (cmo_req_valid),
+            .req_ready_o                   (cmo_ready),
+            .req_op_i                      (CmoFlushInvalAllOnly ?
+                                              hpdcache_cmoh_op_t'{is_flush_inval_all: 1'b1, default: 1'b0} :
+                                              cmo_req_op),
+            .req_addr_i                    (CmoFlushInvalAllOnly ? '0 : cmo_req_addr),
+            .req_wdata_i                   (cmo_req_wdata),
+            .req_sid_i                     (cmo_req_sid),
+            .req_tid_i                     (cmo_req_tid),
+            .req_need_rsp_i                (cmo_req_need_rsp),
+            .req_wait_o                    (cmo_wait),
 
-        .dirty_set_en_i                (cmo_dirty_set_en),
-        .dirty_min_set_i               (cmo_dirty_min_set),
-        .dirty_max_set_i               (cmo_dirty_max_set),
-        .valid_set_en_i                (cmo_valid_set_en),
-        .valid_min_set_i               (cmo_valid_min_set),
-        .valid_max_set_i               (cmo_valid_max_set),
-        .flush_all_o                   (cmo_flush_all),
-        .inval_all_o                   (cmo_inval_all),
+            .dirty_set_en_i                (cmo_dirty_set_en),
+            .dirty_min_set_i               (cmo_dirty_min_set),
+            .dirty_max_set_i               (cmo_dirty_max_set),
+            .valid_set_en_i                (cmo_valid_set_en),
+            .valid_min_set_i               (cmo_valid_min_set),
+            .valid_max_set_i               (cmo_valid_max_set),
+            .flush_all_o                   (cmo_flush_all),
+            .inval_all_o                   (cmo_inval_all),
 
-        .core_rsp_ready_i              (cmo_core_rsp_ready),
-        .core_rsp_valid_o              (cmo_core_rsp_valid),
-        .core_rsp_o                    (cmo_core_rsp),
+            .core_rsp_ready_i              (cmo_core_rsp_ready),
+            .core_rsp_valid_o              (cmo_core_rsp_valid),
+            .core_rsp_o                    (cmo_core_rsp),
 
-        .wbuf_flush_all_o              (cmo_wbuf_flush_all),
+            .wbuf_flush_all_o              (cmo_wbuf_flush_all),
 
-        .dir_check_nline_o             (cmo_dir_check_nline),
-        .dir_check_nline_set_o         (cmo_dir_check_nline_set),
-        .dir_check_nline_tag_o         (cmo_dir_check_nline_tag),
-        .dir_check_nline_hit_way_i     (cmo_dir_check_nline_hit_way),
-        .dir_check_nline_wback_i       (cmo_dir_check_nline_wback),
-        .dir_check_nline_dirty_i       (cmo_dir_check_nline_dirty),
+            .dir_check_nline_o             (cmo_dir_check_nline),
+            .dir_check_nline_set_o         (cmo_dir_check_nline_set),
+            .dir_check_nline_tag_o         (cmo_dir_check_nline_tag),
+            .dir_check_nline_hit_way_i     (cmo_dir_check_nline_hit_way),
+            .dir_check_nline_wback_i       (cmo_dir_check_nline_wback),
+            .dir_check_nline_dirty_i       (cmo_dir_check_nline_dirty),
 
-        .dir_check_entry_o             (cmo_dir_check_entry),
-        .dir_check_entry_set_o         (cmo_dir_check_entry_set),
-        .dir_check_entry_way_o         (cmo_dir_check_entry_way),
-        .dir_check_entry_valid_i       (cmo_dir_check_entry_valid),
-        .dir_check_entry_wback_i       (cmo_dir_check_entry_wback),
-        .dir_check_entry_dirty_i       (cmo_dir_check_entry_dirty),
-        .dir_check_entry_tag_i         (cmo_dir_check_entry_tag),
+            .dir_check_entry_o             (cmo_dir_check_entry),
+            .dir_check_entry_set_o         (cmo_dir_check_entry_set),
+            .dir_check_entry_way_o         (cmo_dir_check_entry_way),
+            .dir_check_entry_valid_i       (cmo_dir_check_entry_valid),
+            .dir_check_entry_wback_i       (cmo_dir_check_entry_wback),
+            .dir_check_entry_dirty_i       (cmo_dir_check_entry_dirty),
+            .dir_check_entry_tag_i         (cmo_dir_check_entry_tag),
 
-        .dir_updt_o                    (cmo_dir_updt),
-        .dir_updt_set_o                (cmo_dir_updt_set),
-        .dir_updt_way_o                (cmo_dir_updt_way),
-        .dir_updt_valid_o              (cmo_dir_updt_valid),
-        .dir_updt_wback_o              (cmo_dir_updt_wback),
-        .dir_updt_dirty_o              (cmo_dir_updt_dirty),
-        .dir_updt_fetch_o              (cmo_dir_updt_fetch),
-        .dir_updt_tag_o                (cmo_dir_updt_tag),
+            .dir_updt_o                    (cmo_dir_updt),
+            .dir_updt_set_o                (cmo_dir_updt_set),
+            .dir_updt_way_o                (cmo_dir_updt_way),
+            .dir_updt_valid_o              (cmo_dir_updt_valid),
+            .dir_updt_wback_o              (cmo_dir_updt_wback),
+            .dir_updt_dirty_o              (cmo_dir_updt_dirty),
+            .dir_updt_fetch_o              (cmo_dir_updt_fetch),
+            .dir_updt_tag_o                (cmo_dir_updt_tag),
 
-        .flush_empty_i                 (flush_empty),
-        .flush_alloc_o                 (cmo_flush_alloc),
-        .flush_alloc_ready_i           (flush_alloc_ready),
-        .flush_alloc_nline_o           (cmo_flush_alloc_nline),
-        .flush_alloc_way_o             (cmo_flush_alloc_way)
-    );
+            .flush_empty_i                 (flush_empty),
+            .flush_alloc_o                 (cmo_flush_alloc),
+            .flush_alloc_ready_i           (flush_alloc_ready),
+            .flush_alloc_nline_o           (cmo_flush_alloc_nline),
+            .flush_alloc_way_o             (cmo_flush_alloc_way)
+        );
+`ifndef HPDCACHE_ASSERT_OFF
+        assert property (@(posedge clk_i) disable iff (!rst_ni)
+            CmoFlushInvalAllOnly && cmo_req_valid |-> cmo_req_op.is_flush_inval_all)
+            else $error("HPDCache only supports flush-and-invalidate-all in this configuration");
+`endif
+    end else begin : gen_no_cmo
+        assign cmo_ready = 1'b1;
+        assign cmo_wait = '0;
+        assign cmo_flush_all = '0;
+        assign cmo_inval_all = '0;
+        assign cmo_core_rsp_valid = '0;
+        assign cmo_core_rsp = '0;
+        assign cmo_wbuf_flush_all = '0;
+        assign cmo_dir_check_nline = '0;
+        assign cmo_dir_check_nline_set = '0;
+        assign cmo_dir_check_nline_tag = '0;
+        assign cmo_dir_check_entry = '0;
+        assign cmo_dir_check_entry_set = '0;
+        assign cmo_dir_check_entry_way = '0;
+        assign cmo_dir_updt = '0;
+        assign cmo_dir_updt_set = '0;
+        assign cmo_dir_updt_way = '0;
+        assign cmo_dir_updt_valid = '0;
+        assign cmo_dir_updt_wback = '0;
+        assign cmo_dir_updt_dirty = '0;
+        assign cmo_dir_updt_fetch = '0;
+        assign cmo_dir_updt_tag = '0;
+        assign cmo_flush_alloc = '0;
+        assign cmo_flush_alloc_nline = '0;
+        assign cmo_flush_alloc_way = '0;
+`ifndef HPDCACHE_ASSERT_OFF
+        assert property (@(posedge clk_i) disable iff (!rst_ni) !cmo_req_valid)
+            else $error("HPDCache cmo handler is disabled");
+`endif
+    end
     //  }}}
 
     //  Flush controller
