@@ -105,6 +105,16 @@ if [[ ${scv_installed} == "no" ]] ; then
     tar xzf ${ARCHIVE_DIR}/scv-${SCV_VER}.tar.gz ;
     mv -f scv-${SCV_VER} ${SCV_HOME} ;
 
+    # The const peekRandom overload lazily initializes the random generator,
+    # just as it updates the mutable ownership flag beside it.
+    patch -d "${SCV_HOME}" -p1 <<'PATCH' || exit 1
+--- a/src/scv/scv_bag.h
++++ b/src/scv/scv_bag.h
+@@ -210 +210 @@
+-  scv_random* _randomP;
++  mutable scv_random* _randomP;
+PATCH
+
     #  configure and build SCV
     mkdir -p ${SCV_HOME}/objdir ;
     cd ${SCV_HOME}/objdir ;
