@@ -210,6 +210,7 @@ import hpdcache_pkg::*;
     input  hpdcache_set_t         cmo_dir_check_entry_set_i,
     input  hpdcache_way_vector_t  cmo_dir_check_entry_way_i,
     output logic                  cmo_dir_check_entry_valid_o,
+    output logic                  cmo_dir_check_entry_unc_o,
     output logic                  cmo_dir_check_entry_wback_o,
     output logic                  cmo_dir_check_entry_dirty_o,
     output hpdcache_tag_t         cmo_dir_check_entry_tag_o,
@@ -244,6 +245,11 @@ import hpdcache_pkg::*;
     output logic                  evt_cache_write_miss_o,
     output logic                  evt_cache_read_miss_o,
     output logic                  evt_cache_dir_unc_err_o,
+    output logic                  store_unc_o,
+    output logic                  store_unc_dir_o,
+    output logic                  store_unc_addr_valid_o,
+    output hpdcache_req_addr_t    store_unc_addr_o,
+    output logic                  flush_data_unc_o,
     output logic                  evt_cache_dir_cor_err_o,
     output logic                  evt_cache_dat_unc_err_o,
     output logic                  evt_cache_dat_cor_err_o,
@@ -1009,6 +1015,17 @@ import hpdcache_pkg::*;
     assign st1_req_word = st1_req.req.addr_offset[HPDcacheCfg.wordByteIdxWidth +:
                                                   HPDcacheCfg.clWordIdxWidth];
     assign st1_req_addr = {st1_req.req.addr_tag, st1_req.req.addr_offset};
+    // These stores have already been accepted by the requestor; atomics and
+    // loads retain the normal response-based error handling.
+    assign store_unc_o = st1_req_is_store & ~st1_req.req.need_rsp &
+                         (evt_cache_dir_unc_err_o | evt_cache_dat_unc_err_o);
+    assign store_unc_dir_o = evt_cache_dir_unc_err_o;
+    // ECC checks may report another valid way in the indexed set. Only
+    // publish the store address when it identifies the affected cache line.
+    assign store_unc_addr_valid_o = !store_unc_dir_o && st1_dir_hit &&
+                                    !(|(st1_dat_err_unc & ~st1_dir_hit_way));
+    assign store_unc_addr_o = st1_req_addr;
+
     assign st1_req_nline = st1_req_addr[HPDcacheCfg.clOffsetWidth +: HPDcacheCfg.nlineWidth];
 
     assign st1_victim_nline = {st1_dir_victim_tag, st1_req_set};
@@ -1101,6 +1118,7 @@ import hpdcache_pkg::*;
         .dir_cmo_check_entry_set_i     (cmo_dir_check_entry_set_i),
         .dir_cmo_check_entry_way_i     (cmo_dir_check_entry_way_i),
         .dir_cmo_check_entry_valid_o   (cmo_dir_check_entry_valid_o),
+        .dir_cmo_check_entry_unc_o     (cmo_dir_check_entry_unc_o),
         .dir_cmo_check_entry_wback_o   (cmo_dir_check_entry_wback_o),
         .dir_cmo_check_entry_dirty_o   (cmo_dir_check_entry_dirty_o),
         .dir_cmo_check_entry_tag_o     (cmo_dir_check_entry_tag_o),
@@ -1161,6 +1179,7 @@ import hpdcache_pkg::*;
         .data_flush_read_word_i        (flush_data_read_word_i),
         .data_flush_read_data_o        (flush_data_read_data_o),
         .data_flush_read_user_o        (flush_data_read_user_o),
+        .data_flush_unc_o              (flush_data_unc_o),
 
         .data_refill_i                 (refill_write_data_i),
         .data_refill_set_i             (refill_set_i),

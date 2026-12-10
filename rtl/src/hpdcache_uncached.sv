@@ -119,6 +119,8 @@ import hpdcache_pkg::*;
 
     output logic                  mem_resp_write_ready_o,
     input  logic                  mem_resp_write_valid_i,
+    output logic                  async_store_b_error_o,
+    output hpdcache_req_addr_t    async_store_b_addr_o,
     input  hpdcache_mem_resp_w_t  mem_resp_write_i,
     //  }}}
 
@@ -1083,6 +1085,10 @@ import hpdcache_pkg::*;
     //  This FSM is always ready to accept the response
     assign mem_resp_read_ready_o  = 1'b1;
     assign mem_resp_write_ready_o = 1'b1;
+    assign async_store_b_error_o = (uc_fsm_q == UC_MEM_WAIT_RSP) && req_op_q.is_st &&
+        !req_need_rsp_q && mem_resp_write_valid_i &&
+        (mem_resp_write_i.mem_resp_w_error != HPDCACHE_MEM_RESP_OK);
+    assign async_store_b_addr_o = req_addr_q;
 //  }}}
 
 //  Set cache request registers
