@@ -266,7 +266,8 @@ private:
     // static constexpr unsigned int CORE_REQ_WORDS = HPDCACHE_REQ_WORDS;
     //  The scoreboard models request data as 64-bit (at most) words. Cache words wider than 64
     //  bits (e.g. 128-bit CHERI capabilities) are modelled as several 64-bit words.
-    static constexpr unsigned int SB_WORD_WIDTH = (HPDCACHE_WORD_WIDTH > 64) ? 64 : HPDCACHE_WORD_WIDTH;
+    static constexpr unsigned int SB_WORD_WIDTH =
+        (HPDCACHE_WORD_WIDTH > 64) ? 64 : HPDCACHE_WORD_WIDTH;
     static constexpr unsigned int CORE_REQ_WORDS = HPDCACHE_REQ_DATA_WIDTH / SB_WORD_WIDTH;
     static constexpr unsigned int CORE_REQ_WORD_BYTES = (SB_WORD_WIDTH + 8 - 1) / 8;
     static constexpr unsigned int CORE_REQ_BYTES = CORE_REQ_WORDS * CORE_REQ_WORD_BYTES;
@@ -516,10 +517,8 @@ private:
             e.op = req.req_op.to_uint();
             if (req.is_store() || req.is_amo_sc() || req.is_amo()) {
                 for (int i = 0; i < CORE_REQ_WORDS; i++) {
-                    e.wdata[i] =
-                        req.req_wdata
-                            .range((i + 1) * SB_WORD_WIDTH - 1, i * SB_WORD_WIDTH)
-                            .to_uint64();
+                    e.wdata[i] = req.req_wdata.range((i + 1) * SB_WORD_WIDTH - 1, i * SB_WORD_WIDTH)
+                                     .to_uint64();
                     e.be[i] =
                         req.req_be.range((i + 1) * CORE_REQ_WORD_BYTES - 1, i * CORE_REQ_WORD_BYTES)
                             .to_uint();
@@ -716,10 +715,9 @@ private:
                 //  check the response status for SC operations
                 bool sc_ok;
                 if (e.is_amo_sc) {
-                    uint64_t sc_resp = resp.rsp_rdata
-                                           .range((_word + 1) * SB_WORD_WIDTH - 1,
-                                                  _word * SB_WORD_WIDTH)
-                                           .to_uint64();
+                    uint64_t sc_resp =
+                        resp.rsp_rdata.range((_word + 1) * SB_WORD_WIDTH - 1, _word * SB_WORD_WIDTH)
+                            .to_uint64();
                     if (e.bytes == 4) {
                         sc_resp = (uint32_t)sc_resp;
                     }
@@ -745,8 +743,7 @@ private:
                     uint64_t rdata[CORE_REQ_WORDS];
                     for (int i = 0; i < CORE_REQ_WORDS; i++) {
                         rdata[i] =
-                            resp.rsp_rdata
-                                .range((i + 1) * SB_WORD_WIDTH - 1, i * SB_WORD_WIDTH)
+                            resp.rsp_rdata.range((i + 1) * SB_WORD_WIDTH - 1, i * SB_WORD_WIDTH)
                                 .to_uint64();
                     }
 
@@ -1091,9 +1088,9 @@ private:
                         if (recv != expc) {
                             std::stringstream ss;
                             ss << "memory write user bits are wrong"
-                               << " / @0x" << std::hex << word_addr << std::dec
-                               << " / actual = 0x" << std::hex << recv << std::dec
-                               << " / expected = 0x" << std::hex << expc << std::dec;
+                               << " / @0x" << std::hex << word_addr << std::dec << " / actual = 0x"
+                               << std::hex << recv << std::dec << " / expected = 0x" << std::hex
+                               << expc << std::dec;
                             print_error(ss.str());
                         }
                     }

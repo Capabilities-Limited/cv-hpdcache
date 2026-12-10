@@ -14,8 +14,8 @@
 
 #include "hpdcache_test_defs.h"
 #include "hpdcache_test_sequence.h"
-#include <random>
 #include "scv.h"
+#include <random>
 #include <systemc>
 
 #define HPDCACHE_TEST_SEQUENCE_ENABLE_ERROR_SEGMENTS 1
@@ -349,13 +349,14 @@ private:
                     mask |= 1u << b2;
                 }
                 t->req_fault.fault_mask = mask;
-            } else if ((t->req_fault.domain == hpdcache_fault_injection::domain_e::CACHE_DAT) &&
-                       (hpdcache_fault_injection::getDatChunks() > 1)) {
+            } else if ((t->req_fault.domain == hpdcache_fault_injection::domain_e::CACHE_DAT)
+                       && (hpdcache_fault_injection::getDatChunks() > 1)) {
                 //  words wider than 64 bits have one codeword per 64-bit chunk: flip one (or two
                 //  different) random bit(s) of the codeword of a random chunk, so that double
                 //  faults remain detectable (uncorrectable)
                 const unsigned cw = hpdcache_fault_injection::getDatChunkCodewordBits();
-                const unsigned k = fault_inj_dat_bit_gen() % hpdcache_fault_injection::getDatChunks();
+                const unsigned k =
+                    fault_inj_dat_bit_gen() % hpdcache_fault_injection::getDatChunks();
                 const unsigned b1 = fault_inj_dat_bit_gen() % cw;
                 sc_bv<hpdcache_fault_injection::MASK_BITS> mask = 0;
                 mask[hpdcache_fault_injection::getDatChunkBitPos(k, b1)] = 1;

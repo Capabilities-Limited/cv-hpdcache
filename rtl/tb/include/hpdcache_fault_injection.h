@@ -70,9 +70,9 @@ public:
     static constexpr int getDatChunkBitPos(int chunk, int c)
     {
         return (c < getDatChunkBits())
-                 ? chunk * getDatChunkBits() + c
-                 : CONF_HPDCACHE_WORD_WIDTH + chunk * getParBits(getDatChunkBits()) +
-                     (c - getDatChunkBits());
+                   ? chunk * getDatChunkBits() + c
+                   : CONF_HPDCACHE_WORD_WIDTH + chunk * getParBits(getDatChunkBits())
+                         + (c - getDatChunkBits());
     }
 
 private:
