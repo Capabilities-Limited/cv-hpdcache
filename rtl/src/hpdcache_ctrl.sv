@@ -71,6 +71,8 @@ import hpdcache_pkg::*;
     //      Core response interface
     output logic                  core_rsp_valid_o,
     output hpdcache_rsp_t         core_rsp_o,
+    output hpdcache_rsp_error_e   core_rsp_error_kind_o,
+    output logic                  core_rsp_error_addr_valid_o,
 
     //      Force the write buffer to send all pending writes
     input  logic                  wbuf_flush_i,
@@ -458,6 +460,12 @@ import hpdcache_pkg::*;
     // Pipeline Stage 1/2 (depending on lowLatency setting)
     logic                    core_rsp_valid;
     logic                    core_rsp_error;
+    hpdcache_rsp_error_e     core_rsp_error_kind, st1_rsp_error_kind;
+    logic                    core_rsp_error_addr_valid;
+
+    assign st1_rsp_error_kind = evt_cache_dir_unc_err_o ? HPDCACHE_RSP_ERR_DIR_ECC :
+                                evt_cache_dat_unc_err_o ? HPDCACHE_RSP_ERR_DATA_ECC :
+                                HPDCACHE_RSP_ERR_UNSPEC;
     logic                    core_rsp_aborted;
     logic                    core_rsp_hit;
     hpdcache_req_tid_t       core_rsp_tid;
@@ -1803,6 +1811,8 @@ import hpdcache_pkg::*;
         assign core_rsp_valid = st1_rsp_valid;
         assign core_rsp_aborted = st1_rsp_aborted;
         assign core_rsp_error = st1_rsp_error;
+        assign core_rsp_error_kind = st1_rsp_error_kind;
+        assign core_rsp_error_addr_valid = store_unc_addr_valid_o;
         assign core_rsp_hit = st1_rsp_valid && st1_req_is_load &&
                               !st1_req_is_uncacheable && st1_dir_hit &&
                               !st1_rsp_error && !st1_ecc_err;
@@ -1816,6 +1826,8 @@ import hpdcache_pkg::*;
                 core_rsp_valid <= 1'b0;
                 core_rsp_aborted <= 1'b0;
                 core_rsp_error <= 1'b0;
+                core_rsp_error_kind <= HPDCACHE_RSP_ERR_UNSPEC;
+                core_rsp_error_addr_valid <= 1'b0;
                 core_rsp_hit <= 1'b0;
                 core_rsp_sid <= 'h0;
                 core_rsp_tid <= 'h0;
@@ -1823,6 +1835,8 @@ import hpdcache_pkg::*;
                 core_rsp_valid <= st1_rsp_valid;
                 core_rsp_aborted <= st1_rsp_aborted;
                 core_rsp_error <= st1_rsp_error;
+                core_rsp_error_kind <= st1_rsp_error_kind;
+                core_rsp_error_addr_valid <= store_unc_addr_valid_o;
                 core_rsp_hit <= st1_rsp_valid && st1_req_is_load &&
                                 !st1_req_is_uncacheable && st1_dir_hit &&
                                 !st1_rsp_error;
@@ -1852,6 +1866,23 @@ import hpdcache_pkg::*;
                                 (cmo_core_rsp_valid_i    ? cmo_core_rsp_i.error :
                                 (uc_core_rsp_valid_i     ? uc_core_rsp_i.error :
                                                            core_rsp_error)));
+    // Select error metadata with the same priority as the response itself.
+    always_comb begin
+        core_rsp_error_kind_o = HPDCACHE_RSP_ERR_UNSPEC;
+        core_rsp_error_addr_valid_o = 1'b0;
+        if (refill_core_rsp_valid_i) begin
+            core_rsp_error_kind_o = HPDCACHE_RSP_ERR_DOWNSTREAM;
+            core_rsp_error_addr_valid_o = refill_core_rsp_i.error;
+        end else if (!cmo_core_rsp_valid_i && uc_core_rsp_valid_i) begin
+            core_rsp_error_kind_o = HPDCACHE_RSP_ERR_DOWNSTREAM;
+            core_rsp_error_addr_valid_o = uc_core_rsp_i.error;
+        end else if (!cmo_core_rsp_valid_i) begin
+            core_rsp_error_kind_o = core_rsp_error_kind;
+            core_rsp_error_addr_valid_o = core_rsp_error &&
+                (core_rsp_error_kind == HPDCACHE_RSP_ERR_DATA_ECC) && core_rsp_error_addr_valid;
+        end
+    end
+
     assign core_rsp_o.aborted = core_rsp_aborted;
     assign core_rsp_o.hit     = (refill_core_rsp_valid_i ? 1'b0 :
                                 (cmo_core_rsp_valid_i    ? 1'b0 :

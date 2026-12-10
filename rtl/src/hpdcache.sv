@@ -77,6 +77,9 @@ import hpdcache_pkg::*;
     //      Core response interface
     output logic                          core_rsp_valid_o [HPDcacheCfg.u.nRequesters],
     output hpdcache_rsp_t                 core_rsp_o       [HPDcacheCfg.u.nRequesters],
+    // Response metadata is shared across requesters, qualified by their response-valid bit.
+    output hpdcache_rsp_error_e           core_rsp_error_kind_o,
+    output logic                          core_rsp_error_addr_valid_o,
 
     //      Read / Invalidation memory interface
     input  logic                          mem_req_read_ready_i,
@@ -508,6 +511,8 @@ import hpdcache_pkg::*;
 
         .core_rsp_valid_o                   (core_rsp_valid),
         .core_rsp_o                         (core_rsp),
+        .core_rsp_error_kind_o,
+        .core_rsp_error_addr_valid_o,
 
         .wbuf_flush_i,
 

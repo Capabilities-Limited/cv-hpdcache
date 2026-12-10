@@ -270,6 +270,13 @@ package hpdcache_pkg;
     typedef logic [2:0]                           hpdcache_mem_size_t;
 
     typedef enum logic [1:0] {
+        HPDCACHE_RSP_ERR_UNSPEC,
+        HPDCACHE_RSP_ERR_DATA_ECC,
+        HPDCACHE_RSP_ERR_DIR_ECC,
+        HPDCACHE_RSP_ERR_DOWNSTREAM
+    } hpdcache_rsp_error_e;
+
+    typedef enum logic [1:0] {
         HPDCACHE_MEM_RESP_OK  = 2'b00,
         HPDCACHE_MEM_RESP_NOK = 2'b01
     } hpdcache_mem_error_e;
