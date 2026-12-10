@@ -53,6 +53,7 @@ import hpdcache_pkg::*;
     input  logic                  alloc_and_link_i,
     input  rtab_entry_t           alloc_req_i,
     input  hpdcache_rtab_deps_t   alloc_deps_i,
+    input  logic                  ecc_retry_i,
 
     //  Pop signals
     //     This interface allows to read (and remove) a request from the RTAB
@@ -558,11 +559,27 @@ import hpdcache_pkg::*;
     //  commit or rollback operations
     assign pop_try_ptr_o = rtab_bv_to_index(pop_sel);
 
-    //  Forward the error bit
+    // Keep the retry marker across unrelated rollbacks, and reset it on reuse.
+    logic [N-1:0] ecc_retried_q;
+    if (HPDcacheCfg.u.eccEn) begin : gen_ecc_retried
+        always_ff @(posedge clk_i or negedge rst_ni) begin
+            if (!rst_ni) begin
+                ecc_retried_q <= '0;
+            end else begin
+                ecc_retried_q <= (ecc_retried_q & ~alloc_valid_set) |
+                                 ((alloc_valid_set | pop_rback_bv) & {N{ecc_retry_i}});
+            end
+        end
+    end else begin : gen_no_ecc_retried
+        assign ecc_retried_q = '0;
+    end
+
+    //  Forward the error and retry bits
     always_comb
     begin : pop_try_req_comb
         pop_try_req_o              = pop_try_req;
         pop_try_req_o.req.is_error = |(pop_sel & error_q);
+        pop_try_req_o.req.ecc_retried = |(pop_sel & ecc_retried_q);
     end
     //  }}}
 
