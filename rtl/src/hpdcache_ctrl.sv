@@ -281,6 +281,9 @@ import hpdcache_pkg::*;
         // Replayed from the RTAB
         logic from_rtab;
 
+        // The request has already waited for ECC recovery.
+        logic ecc_retried;
+
         // Error tag: Used for replayed requests that has been tagged as an error
         // (e.g. write miss with allocation whose read response was an error)
         logic is_error;
@@ -666,6 +669,7 @@ import hpdcache_pkg::*;
         .st1_req_valid_i                    (st1_req_valid_q),
         .st1_req_abort_i                    (st1_req_abort),
         .st1_req_rtab_i                     (st1_req.from_rtab),
+        .st1_ecc_retried_i                  (st1_req.ecc_retried),
         .st1_req_is_error_i                 (st1_req.is_error),
         .st1_req_is_uncacheable_i           (st1_req_is_uncacheable),
         .st1_req_need_rsp_i                 (st1_req.req.need_rsp),
@@ -876,6 +880,7 @@ import hpdcache_pkg::*;
         .alloc_and_link_i                   (st1_rtab_alloc_and_link),
         .alloc_req_i                        (st1_alloc_rtab),
         .alloc_deps_i                       (st1_rtab_deps),
+        .ecc_retry_i                        (st1_err_trigger),
 
         .pop_try_valid_o                    (st0_rtab_pop_try_valid),
         .pop_try_i                          (st0_rtab_pop_try_ready),
