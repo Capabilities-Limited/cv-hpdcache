@@ -53,7 +53,19 @@ if [[ ${verilator_installed} == "no" ]]; then
     #  configure and build Verilator in-place
     cd ${VERILATOR_ROOT} ;
     autoconf ;
-    ./configure ;
+    # The C++ lexer needs FlexLexer.h even though Verilator does not link libfl.
+    # Some Ubuntu runners cannot install the package that supplies the header.
+    if ! printf '#include <FlexLexer.h>\n' | "${CXX:-c++}" -E -x c++ - >/dev/null 2>&1; then
+        flex_include="$PWD/ci-flex-include"
+        mkdir -p "$flex_include" || exit 1
+        wget -O "$flex_include/FlexLexer.h" \
+            https://raw.githubusercontent.com/westes/flex/v2.6.4/src/FlexLexer.h || exit 1
+        printf '%s  %s\n' \
+            ee9859d6b3027ed565f98f42744e438ab31b2cd2e9f797ddf870029ca2021686 \
+            "$flex_include/FlexLexer.h" | sha256sum -c - || exit 1
+        CPPFLAGS="${CPPFLAGS:+$CPPFLAGS }-I$flex_include"
+    fi
+    CPPFLAGS="${CPPFLAGS:-}" ./configure ;
     [[ $? != 0 ]] && exit 1 ;
 
     make -j${num_jobs} ;
