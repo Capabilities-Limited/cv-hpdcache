@@ -106,13 +106,15 @@ if [[ ${scv_installed} == "no" ]] ; then
     mkdir -p ${SCV_HOME}/objdir ;
     cd ${SCV_HOME}/objdir ;
     # SCV 2.0.1 bundles C code that relies on pre-C23 function declarations.
-    CFLAGS="${CFLAGS:--g -O2} -std=gnu17" ../configure --with-systemc="${SYSTEMC_HOME}" ;
+    scv_cflags="${CFLAGS:--g -O2} -std=gnu17"
+    CFLAGS="${scv_cflags}" ../configure --with-systemc="${SYSTEMC_HOME}" ;
     [[ $? != 0 ]] && exit 1 ;
 
-    make -j${num_jobs} ;
+    # Pass CFLAGS on the command line so recursive CUDD makefiles inherit them.
+    make -j${num_jobs} CFLAGS="${scv_cflags}" ;
     [[ $? != 0 ]] && exit 1 ;
 
-    make install ;
+    make install CFLAGS="${scv_cflags}" ;
     [[ $? != 0 ]] && exit 1 ;
 
     #  housekeeping
