@@ -97,6 +97,7 @@ import hpdcache_pkg::*;
     input  hpdcache_set_t                       dir_cmo_check_entry_set_i,
     input  hpdcache_way_vector_t                dir_cmo_check_entry_way_i,
     output logic                                dir_cmo_check_entry_valid_o,
+    output logic                                dir_cmo_check_entry_unc_o,
     output logic                                dir_cmo_check_entry_wback_o,
     output logic                                dir_cmo_check_entry_dirty_o,
     output hpdcache_tag_t                       dir_cmo_check_entry_tag_o,
@@ -163,6 +164,7 @@ import hpdcache_pkg::*;
     input  hpdcache_set_t                       data_flush_read_set_i,
     input  hpdcache_word_t                      data_flush_read_word_i,
     input  hpdcache_way_vector_t                data_flush_read_way_i,
+    output logic                                data_flush_unc_o,
     output hpdcache_access_user_t               data_flush_read_user_o,
     output hpdcache_access_data_t               data_flush_read_data_o,
 
@@ -880,6 +882,7 @@ import hpdcache_pkg::*;
     assign dir_hit_dirty_o = |(dir_hit_way_o & dir_dirty);
     assign dir_hit_fetch_o = |(dir_hit_way_o & dir_fetch);
 
+    assign dir_cmo_check_entry_unc_o = HPDcacheCfg.u.eccEn && |(dir_req_way_q & dir_err_unc_o);
     assign dir_cmo_check_entry_valid_o = |(dir_req_way_q & dir_valid);
     assign dir_cmo_check_entry_wback_o = |(dir_req_way_q & dir_wback);
     assign dir_cmo_check_entry_dirty_o = |(dir_req_way_q & dir_dirty);
@@ -1428,6 +1431,23 @@ import hpdcache_pkg::*;
                     data_flush_read_way[i] |= data_flush_read_way_i[i + j];
                 end else begin
                     data_flush_read_way[i] |= data_err_way_i[i + j];
+                end
+            end
+        end
+    end
+
+    // The flush controller qualifies this with the SRAM row transfer.
+    always_comb begin
+        data_flush_unc_o = 1'b0;
+        if (HPDcacheCfg.u.eccEn) begin
+            for (int way = 0; way < int'(HPDcacheCfg.u.ways); way++) begin
+                if (data_flush_read_way_i[way]) begin
+                    for (int word_idx = 0; word_idx < int'(HPDcacheCfg.u.accessWords); word_idx++) begin
+                        data_flush_unc_o |= data_ecc_unc[way / HPDcacheCfg.u.dataWaysPerRamWord]
+                                                       [word_idx]
+                                                       [way % HPDcacheCfg.u.dataWaysPerRamWord];
+                        data_flush_unc_o |= user_ecc_unc[way][int'(data_flush_read_word_q) + word_idx];
+                    end
                 end
             end
         end

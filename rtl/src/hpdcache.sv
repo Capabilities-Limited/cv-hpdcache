@@ -107,6 +107,14 @@ import hpdcache_pkg::*;
     output logic                          evt_cache_write_miss_o,
     output logic                          evt_cache_read_miss_o,
     output logic                          evt_cache_dir_unc_err_o,
+
+    // Asynchronous write failures. Kind: 0 data, 1 directory, 2 write response.
+    output logic                          async_write_error_o,
+    output logic                          async_write_error_multiple_o,
+    output logic                          async_write_error_addr_valid_o,
+    output logic [HPDcacheCfg.u.paWidth-1:0] async_write_error_addr_o,
+    output logic [1:0]                    async_write_error_kind_o,
+    output logic                          async_write_error_implicit_o,
     output logic                          evt_cache_dir_cor_err_o,
     output logic                          evt_cache_dat_unc_err_o,
     output logic                          evt_cache_dat_cor_err_o,
@@ -298,7 +306,7 @@ import hpdcache_pkg::*;
     logic                  cmo_dir_check_entry;
     hpdcache_set_t         cmo_dir_check_entry_set;
     hpdcache_way_vector_t  cmo_dir_check_entry_way;
-    logic                  cmo_dir_check_entry_valid;
+    logic                  cmo_dir_check_entry_valid, cmo_dir_check_entry_unc, cmo_dir_unc;
     logic                  cmo_dir_check_entry_wback;
     logic                  cmo_dir_check_entry_dirty;
     hpdcache_tag_t         cmo_dir_check_entry_tag;
@@ -331,6 +339,10 @@ import hpdcache_pkg::*;
     hpdcache_way_vector_t  flush_data_read_way;
     hpdcache_access_data_t flush_data_read_data;
     hpdcache_access_user_t flush_data_read_user;
+    logic                  store_unc, store_unc_dir, store_unc_addr_valid, flush_data_unc, flush_unc;
+    logic                  flush_b_error, wbuf_b_error, uc_b_error, bus_write_error;
+    logic [HPDcacheCfg.u.paWidth-1:0] store_unc_addr, wbuf_ack_addr, uc_b_addr;
+    hpdcache_nline_t       flush_unc_nline;
     logic                  flush_ack;
     hpdcache_nline_t       flush_ack_nline;
 
@@ -627,6 +639,7 @@ import hpdcache_pkg::*;
         .cmo_dir_check_entry_set_i          (cmo_dir_check_entry_set),
         .cmo_dir_check_entry_way_i          (cmo_dir_check_entry_way),
         .cmo_dir_check_entry_valid_o        (cmo_dir_check_entry_valid),
+        .cmo_dir_check_entry_unc_o          (cmo_dir_check_entry_unc),
         .cmo_dir_check_entry_wback_o        (cmo_dir_check_entry_wback),
         .cmo_dir_check_entry_dirty_o        (cmo_dir_check_entry_dirty),
         .cmo_dir_check_entry_tag_o          (cmo_dir_check_entry_tag),
@@ -659,6 +672,11 @@ import hpdcache_pkg::*;
         .evt_cache_write_miss_o,
         .evt_cache_read_miss_o,
         .evt_cache_dir_unc_err_o,
+        .store_unc_o                        (store_unc),
+        .store_unc_dir_o                    (store_unc_dir),
+        .store_unc_addr_valid_o             (store_unc_addr_valid),
+        .store_unc_addr_o                   (store_unc_addr),
+        .flush_data_unc_o                   (flush_data_unc),
         .evt_cache_dir_cor_err_o,
         .evt_cache_dat_unc_err_o,
         .evt_cache_dat_cor_err_o,
@@ -728,6 +746,7 @@ import hpdcache_pkg::*;
 
             .mem_resp_write_ready_o             (mem_resp_write_wbuf_ready),
             .mem_resp_write_valid_i             (mem_resp_write_wbuf_valid),
+            .ack_addr_o                         (wbuf_ack_addr),
             .mem_resp_write_i                   (mem_resp_write_wbuf)
         );
     end else begin : gen_no_wbuf
@@ -748,6 +767,7 @@ import hpdcache_pkg::*;
         assign mem_req_write_wbuf_data_valid = 1'b0;
         assign mem_req_write_wbuf_data       = '0;
         assign mem_resp_write_wbuf_ready     = 1'b1;
+        assign wbuf_ack_addr                 = '0;
     end
     //  }}}
 
@@ -930,6 +950,8 @@ import hpdcache_pkg::*;
         .mem_resp_write_ready_o        (mem_resp_write_uc_ready),
         .mem_resp_write_valid_i        (mem_resp_write_uc_valid),
         .mem_resp_write_i              (mem_resp_write_uc),
+        .async_store_b_error_o         (uc_b_error),
+        .async_store_b_addr_o          (uc_b_addr),
 
         .cfg_error_on_cacheable_amo_i
     );
@@ -981,6 +1003,8 @@ import hpdcache_pkg::*;
         .dir_check_entry_set_o         (cmo_dir_check_entry_set),
         .dir_check_entry_way_o         (cmo_dir_check_entry_way),
         .dir_check_entry_valid_i       (cmo_dir_check_entry_valid),
+        .dir_check_entry_unc_i         (cmo_dir_check_entry_unc),
+        .dir_unc_o                     (cmo_dir_unc),
         .dir_check_entry_wback_i       (cmo_dir_check_entry_wback),
         .dir_check_entry_dirty_i       (cmo_dir_check_entry_dirty),
         .dir_check_entry_tag_i         (cmo_dir_check_entry_tag),
@@ -1049,6 +1073,9 @@ import hpdcache_pkg::*;
             .flush_data_read_way_o         (flush_data_read_way),
             .flush_data_read_data_i        (flush_data_read_data),
             .flush_data_read_user_i        (flush_data_read_user),
+            .flush_data_unc_i              (flush_data_unc),
+            .flush_unc_o                   (flush_unc),
+            .flush_unc_nline_o             (flush_unc_nline),
 
             .flush_ack_o                   (flush_ack),
             .flush_ack_nline_o             (flush_ack_nline),
@@ -1077,6 +1104,8 @@ import hpdcache_pkg::*;
         assign flush_data_read_way             = '0;
         assign flush_ack                       = 1'b0;
         assign flush_ack_nline                 = '0;
+        assign flush_unc                       = 1'b0;
+        assign flush_unc_nline                 = '0;
         assign mem_req_write_flush_valid       = 1'b0;
         assign mem_req_write_flush             = '{
             mem_req_command: HPDCACHE_MEM_READ,
@@ -1306,6 +1335,43 @@ import hpdcache_pkg::*;
                     mem_resp_write_ready_o = mem_resp_write_uc_ready;
                 end
             endcase
+        end
+    end
+
+    assign flush_b_error = HPDcacheCfg.u.wbEn & mem_resp_write_flush_valid &
+        mem_resp_write_flush_ready & (mem_resp_write_i.mem_resp_w_error != HPDCACHE_MEM_RESP_OK);
+    assign wbuf_b_error = HPDcacheCfg.u.wtEn & mem_resp_write_wbuf_valid &
+        mem_resp_write_wbuf_ready & (mem_resp_write_i.mem_resp_w_error != HPDCACHE_MEM_RESP_OK);
+
+    // Downstream write responses share one port, so at most one can fail per cycle.
+    assign bus_write_error = flush_b_error | wbuf_b_error | uc_b_error;
+
+    always_comb begin
+        async_write_error_o = store_unc | cmo_dir_unc | flush_unc | bus_write_error;
+        async_write_error_multiple_o =
+            (store_unc & (cmo_dir_unc | flush_unc | bus_write_error)) |
+            (cmo_dir_unc & (flush_unc | bus_write_error)) | (flush_unc & bus_write_error);
+        async_write_error_addr_valid_o = 1'b0;
+        async_write_error_addr_o = '0;
+        async_write_error_kind_o = 2'd0;
+        async_write_error_implicit_o = ~store_unc;
+
+        if (store_unc) begin
+            async_write_error_kind_o = {1'b0, store_unc_dir};
+            async_write_error_addr_valid_o = store_unc_addr_valid;
+            async_write_error_addr_o = store_unc_addr_valid ? store_unc_addr : '0;
+        end else if (cmo_dir_unc) begin
+            async_write_error_kind_o = 2'd1;
+        end else if (flush_unc) begin
+            async_write_error_addr_valid_o = 1'b1;
+            async_write_error_addr_o = {flush_unc_nline, {HPDcacheCfg.clOffsetWidth{1'b0}}};
+        end else if (bus_write_error) begin
+            async_write_error_kind_o = 2'd2;
+            async_write_error_addr_valid_o = 1'b1;
+            async_write_error_implicit_o = ~uc_b_error;
+            async_write_error_addr_o = flush_b_error ?
+                {flush_ack_nline, {HPDcacheCfg.clOffsetWidth{1'b0}}} :
+                (wbuf_b_error ? wbuf_ack_addr : uc_b_addr);
         end
     end
 

@@ -101,6 +101,7 @@ import hpdcache_pkg::*;
 
     output logic                  mem_resp_write_ready_o,
     input  logic                  mem_resp_write_valid_i,
+    output wbuf_addr_t            ack_addr_o,
     input  hpdcache_mem_resp_w_t  mem_resp_write_i
 );
     //  }}}
@@ -288,6 +289,7 @@ import hpdcache_pkg::*;
     //  {{{
     assign write_tag = write_addr_i[HPDcacheCfg.u.paWidth-1:WBUF_OFFSET_WIDTH];
     assign ack_id    = mem_resp_write_i.mem_resp_w_id[0 +: HPDcacheCfg.wbufDirPtrWidth];
+    assign ack_addr_o = {wbuf_dir_q[ack_id].tag, {WBUF_OFFSET_WIDTH{1'b0}}};
     assign ack_error = (mem_resp_write_i.mem_resp_w_error != HPDCACHE_MEM_RESP_OK);
 
     always_comb

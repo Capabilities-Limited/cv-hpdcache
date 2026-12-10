@@ -84,6 +84,9 @@ import hpdcache_pkg::*;
     output hpdcache_way_vector_t  flush_data_read_way_o,
     input  hpdcache_access_data_t flush_data_read_data_i,
     input  hpdcache_access_user_t flush_data_read_user_i,
+    input  logic                  flush_data_unc_i,
+    output logic                  flush_unc_o,
+    output hpdcache_nline_t       flush_unc_nline_o,
     //      }}}
 
     //      ACK monitoring interface
@@ -140,6 +143,7 @@ import hpdcache_pkg::*;
     logic [FlushMaxEntries-1:0] flush_dir_ack_dec;
     logic [FlushEntries-1:0]    flush_dir_ack_bv;
     hpdcache_set_t              flush_set_q;
+    hpdcache_nline_t            flush_nline_q;
     hpdcache_way_vector_t       flush_way_q;
     hpdcache_word_t             flush_word_q, flush_word_d;
     flush_fsm_e                 flush_fsm_q, flush_fsm_d;
@@ -227,6 +231,17 @@ import hpdcache_pkg::*;
         endcase
     end
 
+    // Count a bad line once, even if multiple rows in it are damaged.
+    logic flush_unc_seen_q;
+    assign flush_unc_o = flush_resizer_w & flush_resizer_wok & flush_data_unc_i & ~flush_unc_seen_q;
+    assign flush_unc_nline_o = flush_nline_q;
+
+    always_ff @(posedge clk_i or negedge rst_ni) begin
+        if (!rst_ni) flush_unc_seen_q <= 1'b0;
+        else if (flush_alloc) flush_unc_seen_q <= 1'b0;
+        else if (flush_unc_o) flush_unc_seen_q <= 1'b1;
+    end
+
     //  Acknowledgement interface
     assign flush_ack = mem_resp_write_valid_i;
     assign flush_dir_ack_ptr = flush_dir_index_t'(mem_resp_write_i.mem_resp_w_id);
@@ -279,6 +294,7 @@ import hpdcache_pkg::*;
         if (!rst_ni) begin
           flush_dir_q <= '0;
           flush_set_q <= '0;
+          flush_nline_q <= '0;
           flush_way_q <= '0;
         end else begin
             if (flush_alloc) begin
@@ -286,6 +302,7 @@ import hpdcache_pkg::*;
                     nline: flush_alloc_nline_i
                 };
                 flush_set_q <= flush_alloc_set;
+                flush_nline_q <= flush_alloc_nline_i;
                 flush_way_q <= flush_alloc_way_i;
             end
         end

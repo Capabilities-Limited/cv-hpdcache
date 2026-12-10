@@ -74,6 +74,8 @@ import hpdcache_pkg::*;
     output hpdcache_set_t         dir_check_entry_set_o,
     output hpdcache_way_vector_t  dir_check_entry_way_o,
     input  logic                  dir_check_entry_valid_i,
+    input  logic                  dir_check_entry_unc_i,
+    output logic                  dir_unc_o,
     input  logic                  dir_check_entry_wback_i,
     input  logic                  dir_check_entry_dirty_i,
     input  hpdcache_tag_t         dir_check_entry_tag_i,
@@ -152,6 +154,8 @@ import hpdcache_pkg::*;
         .rok_o       (core_rsp_rok),
         .rdata_o     (core_rsp_o)
     );
+
+    assign dir_unc_o = cmoh_flush_req_valid_q && dir_check_entry_unc_i;
 
     assign core_rsp_r       = core_rsp_send_q & core_rsp_ready_i;
     assign core_rsp_valid_o = core_rsp_rok    & core_rsp_send_q;
@@ -294,16 +298,18 @@ import hpdcache_pkg::*;
             end
             CMOH_FLUSH_ALL_NEXT: begin
                 if (cmoh_flush_req_valid_q) begin
-                    dir_updt_o = dir_check_entry_valid_i &
-                        (dir_check_entry_dirty_i | cmoh_flush_req_inval_q);
+                    // An uncorrectable directory entry cannot supply a writeback address.
+                    // Invalidate it and let the remaining entries finish flushing.
+                    dir_updt_o = dir_check_entry_unc_i | (dir_check_entry_valid_i &
+                        (dir_check_entry_dirty_i | cmoh_flush_req_inval_q));
 
                     dir_updt_set_o   = cmoh_flush_req_set_q;
                     dir_updt_way_o   = cmoh_flush_req_way_q;
-                    dir_updt_valid_o = ~cmoh_flush_req_inval_q;
-                    dir_updt_wback_o = ~cmoh_flush_req_inval_q & dir_check_entry_wback_i;
+                    dir_updt_valid_o = ~(cmoh_flush_req_inval_q | dir_check_entry_unc_i);
+                    dir_updt_wback_o = dir_updt_valid_o & dir_check_entry_wback_i;
                     dir_updt_dirty_o = 1'b0;
                     dir_updt_fetch_o = 1'b0;
-                    dir_updt_tag_o   = dir_check_entry_tag_i;
+                    dir_updt_tag_o   = dir_check_entry_unc_i ? '0 : dir_check_entry_tag_i;
 
                     cmoh_flush_req_set = cmoh_flush_req_set_q;
                     cmoh_flush_req_way = cmoh_flush_req_way_q;
@@ -330,16 +336,18 @@ import hpdcache_pkg::*;
             CMOH_FLUSH_ALL_LAST: begin
                 cmoh_flush_req_valid_d = 1'b0;
                 if (cmoh_flush_req_valid_q) begin
-                    dir_updt_o = dir_check_entry_valid_i &
-                        (dir_check_entry_dirty_i | cmoh_flush_req_inval_q);
+                    // An uncorrectable directory entry cannot supply a writeback address.
+                    // Invalidate it and let the remaining entries finish flushing.
+                    dir_updt_o = dir_check_entry_unc_i | (dir_check_entry_valid_i &
+                        (dir_check_entry_dirty_i | cmoh_flush_req_inval_q));
 
                     dir_updt_set_o   = cmoh_flush_req_set_q;
                     dir_updt_way_o   = cmoh_flush_req_way_q;
-                    dir_updt_valid_o = ~cmoh_flush_req_inval_q;
-                    dir_updt_wback_o = ~cmoh_flush_req_inval_q & dir_check_entry_wback_i;
+                    dir_updt_valid_o = ~(cmoh_flush_req_inval_q | dir_check_entry_unc_i);
+                    dir_updt_wback_o = dir_updt_valid_o & dir_check_entry_wback_i;
                     dir_updt_dirty_o = 1'b0;
                     dir_updt_fetch_o = 1'b0;
-                    dir_updt_tag_o   = dir_check_entry_tag_i;
+                    dir_updt_tag_o   = dir_check_entry_unc_i ? '0 : dir_check_entry_tag_i;
                     cmoh_flush_req_set = cmoh_flush_req_set_q;
                     cmoh_flush_req_way = cmoh_flush_req_way_q;
                     cmoh_flush_req_tag = dir_check_entry_tag_i;
@@ -442,7 +450,7 @@ import hpdcache_pkg::*;
             cmoh_flush_req_w = 1'b0;
             if (cmoh_flush_req_valid_q) begin
                 if (cmoh_fsm_q inside {CMOH_FLUSH_ALL_NEXT, CMOH_FLUSH_ALL_LAST}) begin
-                    cmoh_flush_req_w = dir_check_entry_valid_i & dir_check_entry_dirty_i;
+                    cmoh_flush_req_w = dir_check_entry_valid_i & dir_check_entry_dirty_i & ~dir_check_entry_unc_i;
                 end
             end
         end
