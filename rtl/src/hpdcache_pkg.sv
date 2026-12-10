@@ -340,13 +340,9 @@ package hpdcache_pkg;
     //  Definition of constants and types for the CMO request handler (CMOH)
     //  {{{
     typedef struct packed {
-        logic is_flush_inval_by_nline;
         logic is_flush_inval_all;
-        logic is_flush_by_nline;
         logic is_flush_all;
-        logic is_inval_by_nline;
         logic is_inval_all;
-        logic is_fence;
     } hpdcache_cmoh_op_t;
     //  }}}
 
@@ -396,10 +392,6 @@ package hpdcache_pkg;
         int unsigned dataWaysPerRamWord;
         //  Number of sets per RAM
         int unsigned dataSetsPerRam;
-        //  DATA RAM macros implement write byte enable
-        //  -  Write byte enable (1'b1)
-        //  -  Write bit mask (1'b0)
-        bit dataRamByteEnable;
         //  Define the number of memory contiguous words that can be accessed
         //  simultaneously from the cache.
         //  -  This limits the maximum width for the data channel from requesters
