@@ -104,8 +104,8 @@ private:
             const uint64_t aligned_addr = (t->req_addr.to_uint64() / req_bytes) * req_bytes;
             for (int i = 0; i < HPDCACHE_REQ_WORDS; i++) {
                 const int lo = USER_POS + i * HPDCACHE_USER_WORD_WIDTH;
-                ret.range(lo + HPDCACHE_USER_WORD_WIDTH - 1, lo) = hpdcache_test_user::expected(
-                    aligned_addr + i * hpdcache_test_user::WORD_BYTES);
+                ret.range(lo + HPDCACHE_USER_WORD_WIDTH - 1, lo) =
+                    hpdcache_test_user::expected(aligned_addr + i * hpdcache_test_user::WORD_BYTES);
             }
         }
         ret.range(PMA_POS + HPDCACHE_REQ_PMA_WIDTH - 1, PMA_POS) = core_get_req_pma(t);

@@ -170,13 +170,12 @@
 
 //  Number of data words (and so of user fields) in a memory flit
 #define HPDCACHE_MEM_USER_WORDS                                                                    \
-    (HPDCACHE_USER_EN ? (((HPDCACHE_MEM_DATA_WIDTH) + (HPDCACHE_WORD_WIDTH) - 1)                   \
-                         / (HPDCACHE_WORD_WIDTH))                                                  \
-                      : 1)
+    (HPDCACHE_USER_EN                                                                              \
+         ? (((HPDCACHE_MEM_DATA_WIDTH) + (HPDCACHE_WORD_WIDTH) - 1) / (HPDCACHE_WORD_WIDTH))       \
+         : 1)
 #define HPDCACHE_MEM_USER_WIDTH ((HPDCACHE_MEM_USER_WORDS) * (HPDCACHE_USER_WORD_WIDTH))
 //  Width of the memory user ports of the RTL wrapper (at least 2 bits, see hpdcache_wrapper.sv)
-#define HPDCACHE_MEM_USER_PORT_WIDTH                                                               \
-    ((HPDCACHE_MEM_USER_WIDTH) < 2 ? 2 : (HPDCACHE_MEM_USER_WIDTH))
+#define HPDCACHE_MEM_USER_PORT_WIDTH ((HPDCACHE_MEM_USER_WIDTH) < 2 ? 2 : (HPDCACHE_MEM_USER_WIDTH))
 
 #define HPDCACHE_CORE_REQ_WIDTH                                                                    \
     ((HPDCACHE_ADDR_OFFSET_WIDTH) + (HPDCACHE_REQ_DATA_WIDTH) + (HPDCACHE_REQ_OP_WIDTH)            \

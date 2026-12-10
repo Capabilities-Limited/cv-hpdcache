@@ -608,8 +608,8 @@ public:
         std::stringstream os;
 
         os << "MEM_READ_RESP / RDATA = " << data.to_string(SC_HEX)
-           << " / RUSER = " << user.to_string(SC_HEX) << " / ID = 0x" << std::hex << id
-           << std::dec << (last ? " / LAST" : "") << (error != 0 ? " / ERROR" : "");
+           << " / RUSER = " << user.to_string(SC_HEX) << " / ID = 0x" << std::hex << id << std::dec
+           << (last ? " / LAST" : "") << (error != 0 ? " / ERROR" : "");
         return os.str();
     }
 
