@@ -29,4 +29,4 @@ sudo apt-get update ;
 sudo apt-get install -y build-essential python3 git wget file ;
 
 #  Install Verilator dependencies
-sudo apt-get install -y ccache mold numactl help2man make autoconf flex libfl-dev bison ;
+sudo apt-get install -y ccache mold numactl help2man make autoconf flex bison ;
