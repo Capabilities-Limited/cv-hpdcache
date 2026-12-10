@@ -105,7 +105,8 @@ if [[ ${scv_installed} == "no" ]] ; then
     #  configure and build SCV
     mkdir -p ${SCV_HOME}/objdir ;
     cd ${SCV_HOME}/objdir ;
-    ../configure --with-systemc=${SYSTEMC_HOME} ;
+    # SCV 2.0.1 bundles C code that relies on pre-C23 function declarations.
+    CFLAGS="${CFLAGS:--g -O2} -std=gnu17" ../configure --with-systemc="${SYSTEMC_HOME}" ;
     [[ $? != 0 ]] && exit 1 ;
 
     make -j${num_jobs} ;
