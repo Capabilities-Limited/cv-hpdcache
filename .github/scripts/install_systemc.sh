@@ -46,6 +46,9 @@ if [[ "x${SYSTEMC_URL}" == "x" ]] ; then
    exit 1 ;
 fi
 
+# Match the HPDCache testbench and keep SystemC and SCV on the same C++ standard.
+systemc_cxxflags="${CXXFLAGS:--g -O2} -std=gnu++17"
+
 #  get SystemC
 if [[ ${systemc_installed} == "no" ]] ; then
 (
@@ -57,13 +60,13 @@ if [[ ${systemc_installed} == "no" ]] ; then
     #  configure and build SystemC
     mkdir -p ${SYSTEMC_HOME}/objdir ;
     cd ${SYSTEMC_HOME}/objdir ;
-    ../configure ;
+    CXXFLAGS="${systemc_cxxflags}" ../configure ;
     [[ $? != 0 ]] && exit 1 ;
 
-    make -j${num_jobs} ;
+    make -j${num_jobs} CXXFLAGS="${systemc_cxxflags}" ;
     [[ $? != 0 ]] && exit 1 ;
 
-    make install ;
+    make install CXXFLAGS="${systemc_cxxflags}" ;
     [[ $? != 0 ]] && exit 1 ;
 
     #  housekeeping
@@ -107,14 +110,15 @@ if [[ ${scv_installed} == "no" ]] ; then
     cd ${SCV_HOME}/objdir ;
     # SCV 2.0.1 bundles C code that relies on pre-C23 function declarations.
     scv_cflags="${CFLAGS:--g -O2} -std=gnu17"
-    CFLAGS="${scv_cflags}" ../configure --with-systemc="${SYSTEMC_HOME}" ;
+    CFLAGS="${scv_cflags}" CXXFLAGS="${systemc_cxxflags}" \
+        ../configure --with-systemc="${SYSTEMC_HOME}" ;
     [[ $? != 0 ]] && exit 1 ;
 
     # Pass CFLAGS on the command line so recursive CUDD makefiles inherit them.
-    make -j${num_jobs} CFLAGS="${scv_cflags}" ;
+    make -j${num_jobs} CFLAGS="${scv_cflags}" CXXFLAGS="${systemc_cxxflags}" ;
     [[ $? != 0 ]] && exit 1 ;
 
-    make install CFLAGS="${scv_cflags}" ;
+    make install CFLAGS="${scv_cflags}" CXXFLAGS="${systemc_cxxflags}" ;
     [[ $? != 0 ]] && exit 1 ;
 
     #  housekeeping
