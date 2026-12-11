@@ -30,13 +30,13 @@ public:
         CACHE_USR = 2 //  user bits (e.g. CHERI tags) of the cacheline
     };
 
-    //  Width of the ECC codeword protecting the user bits of one word (see
+    //  Width of the ECC codeword protecting the user bits of one cache line (see
     //  hpdcache_sram_watomenable_ecc_1rw.sv)
     static constexpr int getUsrCodewordBits()
     {
         int r = 1;
-        while ((1 << r) < (HPDCACHE_USER_WORD_WIDTH + r + 1)) r++;
-        return HPDCACHE_USER_WORD_WIDTH + r + 1;
+        while ((1 << r) < (CONF_HPDCACHE_CL_WORDS * HPDCACHE_USER_WORD_WIDTH + r + 1)) r++;
+        return CONF_HPDCACHE_CL_WORDS * HPDCACHE_USER_WORD_WIDTH + r + 1;
     }
 
     //  Maximum width of the fault masks (in bits)
@@ -174,24 +174,20 @@ public:
 #endif
     }
 
-    //  Flip bits in the ECC codeword protecting the user bits of the given word of a cacheline.
+    //  Flip bits in the ECC codeword protecting the user bits of the cache line.
     //  The mask is relative to that codeword (bit 0 is the overall parity bit).
-    void injectUsrFault(int set, int way, int word, uint32_t mask, int cycles = 0)
+    void injectUsrFault(int set, int way, const sc_bv<MASK_BITS>& mask)
     {
 #if HPDCACHE_DPI_ON && HPDCACHE_USER_EN
         static constexpr int CwBits = getUsrCodewordBits();
-        static constexpr int RowBits = CONF_HPDCACHE_CL_WORDS * CwBits;
+        static_assert(CwBits <= MASK_BITS, "User ECC codeword exceeds the testbench mask width");
 
         svScope scope = getScope(domain_e::CACHE_USR, set, way);
         svSetScope(scope);
 
-        svLogicVecVal lv[SV_PACKED_DATA_NELEMS(RowBits)];
-        memset(lv, 0, sizeof(svLogicVecVal) * SV_PACKED_DATA_NELEMS(RowBits));
+        svLogicVecVal lv[SV_PACKED_DATA_NELEMS(CwBits)] = {};
         for (int b = 0; b < CwBits; b++) {
-            if ((mask >> b) & 1) {
-                const int pos = word * CwBits + b;
-                lv[pos >> 5].aval |= (1u << (pos & 0x1f));
-            }
+            if (mask[b].to_bool()) lv[b >> 5].aval |= 1u << (b & 0x1f);
         }
         Vhpdcache_wrapper::publicSramWaSetMask(set, lv);
 #endif

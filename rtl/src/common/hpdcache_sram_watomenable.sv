@@ -8,7 +8,7 @@ module hpdcache_sram_watomenable
     parameter int unsigned DATA_SIZE = 0,
     parameter int unsigned DEPTH = 2**ADDR_SIZE,
     parameter int unsigned ATOM_SIZE = DATA_SIZE >= 8 ? 8 : DATA_SIZE,
-    //  When set, each atom is protected by its own SECDED code
+    //  When set, one SECDED code protects the complete row
     parameter bit          ECC_EN = 1'b0,
     localparam int unsigned NATOMS = (DATA_SIZE + ATOM_SIZE - 1)/ATOM_SIZE
 )
@@ -65,7 +65,8 @@ module hpdcache_sram_watomenable
             .addr,
             .wdata,
             .watomenable,
-            .rdata
+            .rdata,
+            .write_old_o ()
         );
 
         assign unused_err_inj = 1'b0 && (err_inj_i & |err_inj_msk_i);

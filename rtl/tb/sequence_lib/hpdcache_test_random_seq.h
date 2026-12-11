@@ -340,13 +340,14 @@ private:
                 static_cast<hpdcache_fault_injection::domain_e>(fault_inj_domain_rnd->read());
             if (t->req_fault.domain == hpdcache_fault_injection::domain_e::CACHE_USR) {
                 //  flip one (or two different) random bit(s) of the codeword protecting the
-                //  user bits of the accessed word
+                //  user bits of the accessed cache line
                 const unsigned cw = hpdcache_fault_injection::getUsrCodewordBits();
                 const unsigned b1 = fault_inj_usr_bit_gen() % cw;
-                uint32_t mask = 1u << b1;
+                sc_bv<hpdcache_fault_injection::MASK_BITS> mask = 0;
+                mask[b1] = 1;
                 if (fault_inj_double_rnd->read()) {
                     const unsigned b2 = (b1 + 1 + (fault_inj_usr_bit_gen() % (cw - 1))) % cw;
-                    mask |= 1u << b2;
+                    mask[b2] = 1;
                 }
                 t->req_fault.fault_mask = mask;
             } else if ((t->req_fault.domain == hpdcache_fault_injection::domain_e::CACHE_DAT)
