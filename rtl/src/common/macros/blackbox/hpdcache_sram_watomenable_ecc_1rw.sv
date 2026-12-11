@@ -3,9 +3,8 @@
  */
 /*
  *  Description   : Blackbox model of a 1RW SRAM with write atom enable and ECC.
- *                  Each atom of ATOM_SIZE bits is protected independently (see the behavioral
- *                  model for the reference SECDED code). err_cor_o/err_unc_o report, per atom,
- *                  a corrected or an uncorrectable error on the data read in the previous access.
+ *                  One SECDED code protects the row. Errors are reported on
+ *                  all atoms. The output holds the last read across writes.
  */
 (* black_box *) module hpdcache_sram_watomenable_ecc_1rw
 #(

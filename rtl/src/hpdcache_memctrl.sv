@@ -498,8 +498,7 @@ import hpdcache_pkg::*;
 
             //  User bits
             //
-            //  When ECC is enabled, the user bits of each word are protected by their own SECDED
-            //  code (user bits of a word are always written as a whole).
+            // With ECC, one codeword protects the user bits of the whole cache line.
             if (HPDcacheCfg.u.userEn) begin : gen_user_rentry_useren
                 hpdcache_sram_watomenable #(
                     .DATA_SIZE ($bits(hpdcache_cl_user_t)),
@@ -1049,7 +1048,16 @@ import hpdcache_pkg::*;
                 data_write_be     = '1;
 
                 if (HPDcacheCfg.u.userEn) begin
-                    user_watomenable  = {HPDcacheCfg.u.ways{HPDcacheCfg.u.clWords'(1) << data_refill_word_i}};
+                    // Start with a complete, clean codeword on allocation. Later
+                    // beats merge into it, including all words supplied by each beat.
+                    for (int w = 0; w < HPDcacheCfg.u.accessWords; w++) begin
+                        for (int way = 0; way < HPDcacheCfg.u.ways; way++) begin
+                            user_watomenable[way][data_refill_word_i + w] = 1'b1;
+                        end
+                    end
+                    if (HPDcacheCfg.u.eccEn && data_refill_word_i == '0) begin
+                        user_watomenable = '1;
+                    end
                     user_wentry       = {HPDcacheCfg.u.ways{cl_user_from_access_user(data_refill_user_i, data_refill_word_i)}};
                 end
             end
