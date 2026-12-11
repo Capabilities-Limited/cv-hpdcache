@@ -354,6 +354,12 @@ import hpdcache_pkg::*;
     assign req_is_cap = HPDcacheCfg.u.capAmoEn && HPDcacheCfg.u.userEn && req_size_q == hpdcache_req_size_t'(4);
     assign mem_resp_read_finishing = mem_resp_read_valid_i && mem_resp_read_i.mem_resp_r_last;
 
+    //  The read response of an AMO can arrive while its write data is still being sent, before
+    //  UC_MEM_WAIT_RSP: its errors (on any flit) are recorded in rsp_error_q there
+    logic early_rd_error;
+    assign early_rd_error = mem_resp_read_valid_i &&
+                            (mem_resp_read_i.mem_resp_r_error == HPDCACHE_MEM_RESP_NOK);
+
 //  Uncacheable request FSM
 //  {{{
     always_comb
@@ -487,6 +493,7 @@ import hpdcache_pkg::*;
             //  {{{
             UC_MEM_W_AND_WDATA2_REQ: begin
                 mem_resp_read_valid_d = mem_resp_read_valid_q | mem_resp_read_finishing;
+                rsp_error_set = req_need_rsp_q & early_rd_error;
 
                 if (mem_req_write_ready_i && mem_req_write_data_ready_i) begin
                     uc_fsm_d = UC_MEM_WAIT_RSP;
@@ -506,6 +513,7 @@ import hpdcache_pkg::*;
                 //  In the case of an AMO request, it is possible to receive the read response
                 //  after the write request is sent but before the data is sent
                 mem_resp_read_valid_d = mem_resp_read_valid_q | mem_resp_read_finishing;
+                rsp_error_set = req_need_rsp_q & early_rd_error;
 
                 if (mem_req_write_data_ready_i) begin
                     uc_fsm_d = multiflit ? UC_MEM_WDATA2_REQ : UC_MEM_WAIT_RSP;
@@ -518,6 +526,7 @@ import hpdcache_pkg::*;
             //  {{{
             UC_MEM_WDATA2_REQ: begin
                 mem_resp_read_valid_d = mem_resp_read_valid_q | mem_resp_read_finishing;
+                rsp_error_set = req_need_rsp_q & early_rd_error;
 
                 if (mem_req_write_data_ready_i) begin
                     uc_fsm_d = UC_MEM_WAIT_RSP;
@@ -537,7 +546,10 @@ import hpdcache_pkg::*;
                 mem_resp_write_valid_d = mem_resp_write_valid_q | mem_resp_write_valid_i;
                 mem_resp_read_valid_d = mem_resp_read_valid_q | mem_resp_read_finishing;
 
-                rd_error = mem_resp_read_finishing  &&
+                //  Check the read error on every flit, not only the last one: a multi-flit read
+                //  (a capability over a 64-bit memory interface) can fail on its first flit.
+                //  rsp_error_q keeps the error until the response.
+                rd_error = mem_resp_read_valid_i  &&
                            ( mem_resp_read_i.mem_resp_r_error == HPDCACHE_MEM_RESP_NOK);
                 wr_error = mem_resp_write_valid_i &&
                            (mem_resp_write_i.mem_resp_w_error == HPDCACHE_MEM_RESP_NOK);
@@ -564,8 +576,8 @@ import hpdcache_pkg::*;
                     end
                     req_op_q.is_amo_lr: begin
                         if (mem_resp_read_finishing) begin
-                            //  set a new reservation
-                            if (!rd_error)
+                            //  set a new reservation (if no flit of the read had an error)
+                            if (!rd_error && !rsp_error_q)
                             begin
                                 lrsc_uc_set      = 1'b1;
                                 lrsc_rsrv_addr_d = req_addr_q;
@@ -576,7 +588,7 @@ import hpdcache_pkg::*;
                                 lrsc_uc_reset = 1'b1;
                             end
 
-                            if (req_uc_q || rd_error || !req_hit) begin
+                            if (req_uc_q || rd_error || rsp_error_q || !req_hit) begin
                                 uc_fsm_d = UC_CORE_RSP;
                             end else begin
                                 uc_fsm_d = UC_AMO_WRITE_DATA;
