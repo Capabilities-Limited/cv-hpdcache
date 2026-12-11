@@ -350,7 +350,9 @@ import hpdcache_pkg::*;
 
     assign req_hit = |req_hit_way_q;
 
-    assign multiflit = HPDcacheCfg.u.capAmoEn && req_size_q == hpdcache_req_size_t'(4);
+    //  A capability (16 bytes) takes two flits of a 64-bit memory interface (one of a wider one)
+    assign multiflit = HPDcacheCfg.u.capAmoEn && (REQ_MEM_RATIO == 2) &&
+                       req_size_q == hpdcache_req_size_t'(4);
     assign req_is_cap = HPDcacheCfg.u.capAmoEn && HPDcacheCfg.u.userEn && req_size_q == hpdcache_req_size_t'(4);
     assign mem_resp_read_finishing = mem_resp_read_valid_i && mem_resp_read_i.mem_resp_r_last;
 
@@ -972,8 +974,10 @@ import hpdcache_pkg::*;
     end
 
     //  memory data width is bigger than the width of the core's interface
-    if (HPDcacheCfg.u.capAmoEn) begin : gen_mem_req_write_data_capAmoEn
-        // Currently only support REQ=128, MEM=64
+    //  With capability AMOs, a request wider than the memory interface (REQ=128, MEM=64) is sent
+    //  in two flits. With a memory interface at least as wide as the requests, the generic
+    //  (MEM >= REQ) conversion below is used.
+    if (HPDcacheCfg.u.capAmoEn && (REQ_MEM_RATIO == 2)) begin : gen_mem_req_write_data_capAmoEn
         if (REQ_MEM_RATIO == 2) begin : gen_downsize_mem_req_data
             hpdcache_req_addr_t flit_addr;
             assign flit_addr = req_addr_q + (uc_fsm_q inside {UC_MEM_WDATA2_REQ, UC_MEM_W_AND_WDATA2_REQ} ? 'h8 : 'h0);
@@ -1038,8 +1042,8 @@ import hpdcache_pkg::*;
     assign core_rsp_o.aborted = 1'b0;
     assign core_rsp_o.hit     = 1'b0;
 
-    if (HPDcacheCfg.u.capAmoEn) begin : gen_rsp_rdata_capAmoEn
-        // Currently only support REQ=128, MEM=64
+    if (HPDcacheCfg.u.capAmoEn && (REQ_MEM_RATIO == 2)) begin : gen_rsp_rdata_capAmoEn
+        // REQ=128, MEM=64 (see gen_mem_req_write_data_capAmoEn)
         if (REQ_MEM_RATIO == 2) begin : gen_upsize_core_rsp_data
             assign rsp_rdata_d = (multiflit && mem_resp_read_i.mem_resp_r_last) ? {mem_resp_read_i.mem_resp_r_data, rsp_rdata_q[0][63:0] /* XXX fixme */} : {2{mem_resp_read_i.mem_resp_r_data}};
             assign rsp_ruser_d = (multiflit && mem_resp_read_i.mem_resp_r_last) ? {rsp_ruser_q && mem_resp_read_i.mem_resp_r_user} : mem_resp_read_i.mem_resp_r_user;
