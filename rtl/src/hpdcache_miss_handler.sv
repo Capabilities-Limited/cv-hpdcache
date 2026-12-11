@@ -539,8 +539,9 @@ import hpdcache_pkg::*;
                             //  - There is no error in response AND
                             //  - It is a prefetch and the cfg_prefetch_updt_sel_victim_i is set OR
                             //  - It is a read miss.
-                            refill_updt_sel_victim_o  =  ~refill_is_error_o &
-                                                        (~is_prefetch | cfg_prefetch_updt_sel_victim_i);
+                            refill_updt_sel_victim_o = ~refill_is_error_o &
+                                                       (~is_prefetch |
+                                                        cfg_prefetch_updt_sel_victim_i);
 
                             //  Update dependency flags in the retry table
                             refill_updt_rtab_o  = 1'b1;
@@ -1098,7 +1099,8 @@ import hpdcache_pkg::*;
     localparam hpdcache_uint REFILL_FIFO_WORDS =
         REFILL_FIFO_WORDS_PER_ENTRY*HPDcacheCfg.u.refillFifoDepth;
 
-    if (!REFILL_BYPASS && !REFILL_ELASTIC && REFILL_FIFO_WORDS < HPDcacheCfg.u.clWords) begin : gen_refill_depth_assertion
+    if (!REFILL_BYPASS && !REFILL_ELASTIC &&
+        REFILL_FIFO_WORDS < HPDcacheCfg.u.clWords) begin : gen_refill_depth_assertion
         $fatal(1, "the refill fifo shall be able to buffer at least a full cacheline");
     end
 

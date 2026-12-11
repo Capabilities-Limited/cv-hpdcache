@@ -50,7 +50,7 @@ module hpdcache_sram_watomenable
             .err_unc_o
         );
     end else begin : gen_sram
-        logic _unused_err_inj;
+        logic unused_err_inj;
 
         hpdcache_sram_watomenable_1rw #(
             .ADDR_SIZE(ADDR_SIZE),
@@ -68,7 +68,7 @@ module hpdcache_sram_watomenable
             .rdata
         );
 
-        assign _unused_err_inj = 1'b0 && (err_inj_i & |err_inj_msk_i);
+        assign unused_err_inj = 1'b0 && (err_inj_i & |err_inj_msk_i);
         assign err_cor_o = '0;
         assign err_unc_o = '0;
     end

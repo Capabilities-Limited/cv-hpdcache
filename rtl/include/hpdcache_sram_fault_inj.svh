@@ -51,8 +51,11 @@
     initial begin : fi_plusargs
         void'($value$plusargs("hpdcache_fi_rate=%d", fi_rate));
         void'($value$plusargs("hpdcache_fi_double=%d", fi_double));
+        // Preserve the existing valueless command-line flags.
+        // verilog_lint: waive-start plusarg-assignment
         fi_report = $test$plusargs("hpdcache_fi_report");
         fi_log = $test$plusargs("hpdcache_fi_log");
+        // verilog_lint: waive-stop plusarg-assignment
         if ($value$plusargs("hpdcache_fi_scope=%s", fi_scope) && (fi_rate != 0)) begin
             automatic string path = $sformatf("%m");
             automatic bit    found = 1'b0;
@@ -89,7 +92,8 @@
             if (|err_unc_o) fi_rd_unc++;
             else if (|err_cor_o) fi_rd_cor++;
             if (fi_log && (|err_unc_o || |err_cor_o))
-                $display("[%0t] %m: read with %s error", $time, (|err_unc_o) ? "uncorrectable" : "corrected");
+                $display("[%0t] %m: read with %s error", $time,
+                         (|err_unc_o) ? "uncorrectable" : "corrected");
         end
         fi_rd_q <= (rst_n === 1'b1) && cs && !we;
     end
