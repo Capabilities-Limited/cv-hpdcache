@@ -1778,7 +1778,8 @@ import hpdcache_pkg::*;
         //  the request if needed (the retried request handles the errors: correction, refetch of
         //  the cacheline, or error response).
         assign st1_ecc_err = HPDcacheCfg.u.eccEn &&
-                             (|{st1_dir_err_cor, st1_dir_err_unc, st1_dat_err_cor, st1_dat_err_unc});
+                             (|{st1_dir_err_cor, st1_dir_err_unc,
+                                st1_dat_err_cor, st1_dat_err_unc});
 
         //  When lowLatency, all responses to the core are sent on stage 1
         assign core_rsp_valid = st1_rsp_valid;

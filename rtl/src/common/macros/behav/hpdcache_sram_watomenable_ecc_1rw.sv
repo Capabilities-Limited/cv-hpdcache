@@ -100,8 +100,8 @@ module hpdcache_sram_watomenable_ecc_1rw
 
     //  The error injection interface is not used by this model (faults are injected by the
     //  testbench directly in the memory array)
-    logic _unused_err_inj;
-    assign _unused_err_inj = 1'b0 && (err_inj_i & |err_inj_msk_i);
+    logic unused_err_inj;
+    assign unused_err_inj = 1'b0 && (err_inj_i & |err_inj_msk_i);
     //  }}}
 
     //  Simulation-only fault injection (see hpdcache_sram_fault_inj.svh)
