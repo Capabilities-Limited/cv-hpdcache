@@ -39,7 +39,8 @@ module hpdcache_sram_wbyteenable
         hpdcache_sram_wbyteenable_ecc_1rw #(
             .ADDR_SIZE(ADDR_SIZE),
             .DATA_SIZE(DATA_SIZE),
-            .DEPTH(DEPTH), // This one does not yet support non-byte atom enables.
+            .DEPTH(DEPTH),
+            .ATOM_SIZE(ATOM_SIZE),
             .NDATA(NDATA)
         ) ram_i(
             .clk,

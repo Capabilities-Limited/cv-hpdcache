@@ -34,9 +34,11 @@ public:
     //  hpdcache_sram_watomenable_ecc_1rw.sv)
     static constexpr int getUsrCodewordBits()
     {
+        constexpr int bits = CONF_HPDCACHE_CL_WORDS * HPDCACHE_USER_WORD_WIDTH;
+        if (bits == 29) return 36;
         int r = 1;
-        while ((1 << r) < (CONF_HPDCACHE_CL_WORDS * HPDCACHE_USER_WORD_WIDTH + r + 1)) r++;
-        return CONF_HPDCACHE_CL_WORDS * HPDCACHE_USER_WORD_WIDTH + r + 1;
+        while ((1 << r) < (bits + r + 1)) r++;
+        return bits + r + 1;
     }
 
     //  Maximum width of the fault masks (in bits)
@@ -144,7 +146,7 @@ public:
                          ".hpdcache_ctrl_i.hpdcache_memctrl_i"
                          ".gen_data_sram_words.gen_data_sram_row[%d]"
                          ".gen_data_sram_col[%d]"
-                         ".data_sram.gen_sram_ecc.ram_i.i_sram",
+                         ".data_sram.gen_sram_ecc.ram_i.i_ecc.gen_byte_ram.i_sram",
                          w,
                          m);
                 svScope scope = svGetScopeFromName(hier_name);
@@ -161,7 +163,7 @@ public:
                      "i_top.hpdcache_wrapper.i_hpdcache"
                      ".hpdcache_ctrl_i.hpdcache_memctrl_i"
                      ".gen_dir_sram[%d].gen_user_rentry_useren.user_sram"
-                     ".gen_sram_ecc.ram_i.i_sram",
+                     ".gen_sram_ecc.ram_i.gen_atom_ram.i_sram",
                      w);
             svScope scope = svGetScopeFromName(hier_name);
             assert(scope != nullptr);
@@ -175,7 +177,7 @@ public:
     }
 
     //  Flip bits in the ECC codeword protecting the user bits of the cache line.
-    //  The mask is relative to that codeword (bit 0 is the overall parity bit).
+    //  The mask is relative to that codeword.
     void injectUsrFault(int set, int way, const sc_bv<MASK_BITS>& mask)
     {
 #if HPDCACHE_DPI_ON && HPDCACHE_USER_EN
