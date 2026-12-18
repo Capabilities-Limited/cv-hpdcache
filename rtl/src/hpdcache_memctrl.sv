@@ -1168,14 +1168,16 @@ import hpdcache_pkg::*;
     //  Decode way index
     assign data_ram_word = hpdcache_way_to_data_ram_word(data_way);
     assign data_ram_row = hpdcache_way_to_data_ram_row(data_way);
-    assign user_we = (HPDcacheCfg.u.userEn && data_write) ? data_way : '0;
+    //  As for the data RAM, the user bits are only written when the write is enabled (e.g. not
+    //  for a store hit put on hold in the replay table)
+    assign user_we = (HPDcacheCfg.u.userEn && data_write && data_write_enable) ? data_way : '0;
     if (HPDcacheCfg.u.userEn) begin : gen_user_addr_useren
         assign user_addr = data_refill_i     ?     data_refill_set_i :
                            data_flush_read_i ? data_flush_read_set_i :
                            data_amo_write_i  ?  data_amo_write_set_i :
+                           data_req_write_i  ?  data_req_write_set_i :
                            data_req_read_i   ?   data_req_read_set_i :
-                           (data_err_read_i || data_err_write_i) ? data_err_set_i :
-                           /*data_req_write_i*/ data_req_write_set_i ;
+                           /*data_err_read_i || data_err_write_i*/ data_err_set_i;
     end else begin : gen_user_addr_default
         assign user_addr = '0;
     end
@@ -1188,8 +1190,10 @@ import hpdcache_pkg::*;
     assign word_sel_req_wr =
         hpdcache_compute_data_ram_cs(data_req_write_size_i, data_req_write_word_i);
 
-    //  With packed rows, all the words of a row are in the same SRAM
-    assign rd_wr_conflict_o = HPDcacheCfg.dataRamRow ?
+    //  With packed rows, all the words of a row are in the same SRAM. The user bits of all the
+    //  words of a cacheline are in a single 1RW SRAM per way (one address for all the words):
+    //  a write of the user bits conflicts with any read
+    assign rd_wr_conflict_o = (HPDcacheCfg.dataRamRow || HPDcacheCfg.u.userEn) ?
                               (|word_sel_req_rd & |word_sel_req_wr) :
                               |(word_sel_req_rd & word_sel_req_wr);
 
