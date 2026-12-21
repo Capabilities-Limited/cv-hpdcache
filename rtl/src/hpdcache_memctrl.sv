@@ -1385,7 +1385,6 @@ import hpdcache_pkg::*;
         if (!rst_ni) begin
             data_flush_row_index_q <= '0;
             data_flush_read_word_q <= '0;
-            data_flush_read_q      <= 1'b0;
         end else begin
             if (data_flush_read_i || (HPDcacheCfg.u.eccEn && data_err_read_i)) begin
                 data_flush_row_index_q <= data_ram_row;
