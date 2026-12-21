@@ -20,7 +20,7 @@
 /*
  *  Authors       : Cesar Fuguet
  *  Creation Date : April, 2021
- *  Description   : FIFO buffer (using registers)
+ *  Description   : FIFO buffer (registers or synchronous RAM)
  *  History       :
  */
 module hpdcache_fifo_reg
@@ -84,7 +84,6 @@ module hpdcache_fifo_reg
     end else if (FIFO_DEPTH > 1) begin : gen_fifo
         //  Declaration of internal wires and registers
         //  {{{
-        fifo_data_t [FIFO_DEPTH-1:0] fifo_mem_q;
         fifo_addr_t rptr_q, rptr_d; // read pointer
         fifo_addr_t wptr_q, wptr_d; // write pointer
         logic       crossover_q, crossover_d; // write pointer has wrap
@@ -139,16 +138,33 @@ module hpdcache_fifo_reg
 
         //  FIFO buffer memory management
         //  {{{
-        always_ff @(posedge clk_i or negedge rst_ni)
-        begin
-            if (!rst_ni) begin
-                fifo_mem_q <= '0;
-            end else begin
-                if (wexec) fifo_mem_q[wptr_q] <= wdata_i;
-            end
-        end
+        if (!FEEDTHROUGH && FIFO_DEPTH >= 16 && FIFO_DEPTH * $bits(fifo_data_t) >= 1024)
+        begin : gen_block_ram
+            (* ram_style = "block" *) fifo_data_t fifo_mem [FIFO_DEPTH];
+            fifo_data_t read_data_q, forward_data_q;
+            logic forward_q;
 
-        assign rdata_o = FEEDTHROUGH && empty ? wdata_i : fifo_mem_q[rptr_q];
+            // Prefetch the next head so a pop never inserts a bubble. Forward a
+            // simultaneous write to that address independently of RAM collision mode.
+            always_ff @(posedge clk_i) begin
+                if (wexec) fifo_mem[wptr_q] <= wdata_i;
+                read_data_q <= fifo_mem[rptr_d];
+                forward_q <= wexec && (wptr_q == rptr_d);
+                if (wexec && (wptr_q == rptr_d)) forward_data_q <= wdata_i;
+            end
+
+            // The pointers qualify the output after reset. The RAM needs no reset.
+            assign rdata_o = forward_q ? forward_data_q : read_data_q;
+        end else begin : gen_registers
+            fifo_data_t [FIFO_DEPTH-1:0] fifo_mem_q;
+
+            always_ff @(posedge clk_i or negedge rst_ni) begin
+                if (!rst_ni) fifo_mem_q <= '0;
+                else if (wexec) fifo_mem_q[wptr_q] <= wdata_i;
+            end
+
+            assign rdata_o = FEEDTHROUGH && empty ? wdata_i : fifo_mem_q[rptr_q];
+        end
         //  }}}
 
         //  Setting of internal state
