@@ -867,7 +867,8 @@ import hpdcache_pkg::*;
     always_comb
     begin : mem_req_write_comb
         mem_req_write_data                = req_data_q;
-        mem_req_write_user                = req_user_q;
+        mem_req_write_user                = (!HPDcacheCfg.u.capAmoEn || req_is_cap) ?
+                                            req_user_q : '0;
         mem_req_write_o.mem_req_addr      = req_addr_q;
         mem_req_write_o.mem_req_len       = multiflit ? 1 : 0;
         mem_req_write_o.mem_req_size      = multiflit ? hpdcache_req_size_t'(3) : req_size_q;
@@ -1035,7 +1036,10 @@ import hpdcache_pkg::*;
     end
 
     assign core_rsp_o.rdata   = req_op_q.is_amo_sc ? sc_rdata : rsp_rdata_q;
-    assign core_rsp_o.ruser   = req_op_q.is_amo_sc ? 1'b0 : rsp_ruser_q;
+    //  Only propagate the tag for loads, LRs and cap-wide AMOs that return a value.
+    assign core_rsp_o.ruser   = (req_op_q.is_amo_sc ||
+                                 (HPDcacheCfg.u.capAmoEn && !req_is_cap &&
+                                  !req_op_q.is_ld && !req_op_q.is_amo_lr)) ? '0 : rsp_ruser_q;
     assign core_rsp_o.sid     = req_sid_q;
     assign core_rsp_o.tid     = req_tid_q;
     assign core_rsp_o.error   = rsp_error_q;
